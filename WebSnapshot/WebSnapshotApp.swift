@@ -7,6 +7,8 @@ import SwiftData
 struct WebSnapshotApp: App {
     @NSApplicationDelegateAdaptor(WebSnapshotAppDelegate.self) private var appDelegate
 
+    @AppStorage("showLibraryHistory") private var showLibraryHistory = false
+    
     @State private var pdfPreviewRequest: PDFPreviewRequest?
 
     var body: some Scene {
@@ -17,6 +19,7 @@ struct WebSnapshotApp: App {
             $request in
             WebSnapshotRootView(libraryStartupService: appDelegate.libraryStartupService, mainWindowRequest: $request, appDelegate: appDelegate )
             .frame(minWidth: 980, minHeight: 400)
+            .environment(\.showLibraryHistory, showLibraryHistory)
             .environment(\.requestPDFPreview, { request in
                 pdfPreviewRequest = request
             })
@@ -24,7 +27,8 @@ struct WebSnapshotApp: App {
         .defaultSize(width: 1000, height: 600)
         .windowResizability(.contentMinSize)
         .commands {
-            AppCommands(appDelegate: appDelegate)
+            // Menu
+            AppCommands(showLibraryHistory: $showLibraryHistory, appDelegate: appDelegate)
         }
 
         // About window
@@ -62,8 +66,11 @@ private enum MainWindowRequest: Codable, Hashable {
     case settings
 }
 
+// Menu
 private struct AppCommands: Commands {
     @Environment(\.openWindow) private var openWindow
+    
+    @Binding var showLibraryHistory: Bool
     
     let appDelegate: WebSnapshotAppDelegate
 
@@ -78,6 +85,11 @@ private struct AppCommands: Commands {
                 if !appDelegate.showSettingsInExistingWindow() {
                     openWindow(value: MainWindowRequest.settings)
                 }
+            }
+        }
+        CommandGroup(after: .toolbar) {
+            Menu("Library") {
+                Toggle("History", isOn: $showLibraryHistory)
             }
         }
     }
