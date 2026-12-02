@@ -72,7 +72,9 @@ final class LibrarySyncService: ObservableObject {
     func reconnect(_ selected: URL, _ context: ModelContext) throws {
         do {
             try requireReady()
+            
             try LibrarySyncSettings.reconnect(selected, context)
+            
             indexCache = SyncIndexStore.Cache()
         } catch {
             context.rollback()
@@ -465,7 +467,12 @@ nonisolated struct SyncMigration: Sendable {
     var root: URL
 
     func reconcile(_ index: SyncIndex, _ pdfs: [SyncLocalPDF], _ deviceID: UUID, _ counter: Int64, _ cache: inout SyncIndexStore.Cache) throws -> SyncIndex {
-        let known = Dictionary(pdfs.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        
+        let known = Dictionary(pdfs.map {
+            ($0.id, $0)
+        }, uniquingKeysWith: {
+            first, _ in first
+        })
 
         let store = SyncFileStore(root: root)
 
@@ -484,6 +491,7 @@ nonisolated struct SyncMigration: Sendable {
 
             guard var current = try store.currentLocation(location, preferredURL: preferred, cache: &cache),
                   current.relativePath != location.relativePath || current.contentHash != location.contentHash else {
+                
                 continue
             }
 
@@ -656,6 +664,7 @@ nonisolated struct SyncMigration: Sendable {
 
                 if !usedDestinations.contains(canonical), values.isRegularFile == true, values.isSymbolicLink != true,
                    try SyncFileStore.contentHash(destination) == location.contentHash {
+                    
                     break
                 }
 
@@ -683,7 +692,9 @@ nonisolated struct SyncMigration: Sendable {
         
         let files = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: Array(keys), options: [.skipsHiddenFiles])
 
-        return try files.filter { url in
+        return try files.filter {
+            url in
+            
             guard url.pathExtension.lowercased() == "pdf", !copiedPaths.contains(url.standardizedFileURL) else {
                 return false
             }
