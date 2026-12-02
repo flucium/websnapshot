@@ -6,76 +6,93 @@ import Translation
 @MainActor
 final class LibraryViewService {
     
-        static func importPDFs(_ libraryViewState: LibraryViewState, _ modelContext: ModelContext, _ librarySyncService: LibrarySyncService) {
+    static func importPDFs(_ libraryViewState: LibraryViewState, _ modelContext: ModelContext, _ librarySyncService: LibrarySyncService) {
 
-        guard let sourceURLs = importPDFsPanel(), sourceURLs.isEmpty == false else {
+        guard let sourceURLs = importPDFsPanel() else {
             return
         }
 
-        do {
-
+        importPDFs(libraryViewState, modelContext, sourceURLs, librarySyncService) {
             let settings = try modelContext.fetch(FetchDescriptor<StorageSettings>())
 
-            let destinationDirectory: URL?
-
             switch StorageSettingsService.storage(settings) {
-                
-            case .fixed:
-                destinationDirectory = try StorageSettingsService.fixedStorageURL(settings, librarySyncService)
 
-                if destinationDirectory == nil {
+            case .fixed:
+                guard let directory = try StorageSettingsService.fixedStorageURL(settings, librarySyncService) else {
                     throw AppError.error("Choose a storage folder in Settings before importing.")
                 }
+
+                return directory
 
             case .flexibility:
                 let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
 
-                destinationDirectory = directoryPanel(documents, "Choose Import Folder",  "Import")
+                return directoryPanel(documents, "Choose Import Folder",  "Import")
             }
-
-            guard let destinationDirectory else {
-                return
-            }
-
-            importPDFs(libraryViewState, modelContext, sourceURLs, destinationDirectory, librarySyncService)
-            
-        } catch {
-            handle(error, "PDFs Could Not Be Imported", "Import PDFs", libraryViewState)
         }
     }
 
     static func importPDFs(_ libraryViewState: LibraryViewState, _ modelContext: ModelContext, _ sourceURLs: [URL], _ destinationDirectory: URL, _ librarySyncService: LibrarySyncService) {
-        
+
+        importPDFs(libraryViewState, modelContext, sourceURLs, librarySyncService) {
+            destinationDirectory
+        }
+    }
+
+    private static func importPDFs(_ libraryViewState: LibraryViewState, _ modelContext: ModelContext, _ selectedURLs: [URL], _ librarySyncService: LibrarySyncService, _ chooseDestination: () throws -> URL?) {
+
+        guard selectedURLs.isEmpty == false else {
+            return
+        }
+
+        let accessingURLs = selectedURLs.filter {
+            $0.startAccessingSecurityScopedResource()
+        }
+
+        defer {
+            for url in accessingURLs {
+                url.stopAccessingSecurityScopedResource()
+            }
+        }
+
+        var failures: [String] = []
+
+        let sourceURLs = pdfsToImport(selectedURLs, &failures)
+
         guard sourceURLs.isEmpty == false else {
+            showImportSummary(libraryViewState, 0, 0, failures)
+            return
+        }
+
+        let destinationDirectory: URL
+
+        do {
+            guard let directory = try chooseDestination() else {
+                return
+            }
+
+            destinationDirectory = directory
+        } catch {
+            handle(error, "PDFs Could Not Be Imported", "Import PDFs", libraryViewState)
             return
         }
 
         var importedURLs: [URL] = []
 
-        var failures: [(url: URL, error: AppError)] = []
-
         for sourceURL in sourceURLs {
             do {
-                
-                let destination = try LibraryService.importPDF(sourceURL, destinationDirectory, modelContext, librarySyncService)
-                
-                importedURLs.append(destination)
-                
-            } catch {
-                
-                guard let appError = AppError.presentable(error) else {
-                    continue
-                }
 
-                AppLogger.record(appError, "Import PDF", sourceURL)
-                
-                failures.append((sourceURL, appError))
-                
+                let destination = try LibraryService.importPDF(sourceURL, destinationDirectory, modelContext, librarySyncService)
+
+                importedURLs.append(destination)
+
+            } catch {
+                recordImportFailure(error, sourceURL, "Import PDF", &failures)
             }
         }
 
         if let destination = importedURLs.last {
-            
+
             let registeredPDF = try? modelContext.fetch(FetchDescriptor<PDFFile>()).first {
                 $0.url.standardizedFileURL == destination.standardizedFileURL
             }
@@ -87,27 +104,80 @@ final class LibraryViewService {
             libraryViewState.selectedPDFRowID = registeredPDF?.persistentModelID
         }
 
-        libraryViewState.appError = nil
+        showImportSummary(libraryViewState, importedURLs.count, sourceURLs.count, failures)
+    }
 
-        guard let firstFailure = failures.first else {
+    private static func pdfsToImport(_ selectedURLs: [URL], _ failures: inout [String]) -> [URL] {
+
+        let keys: Set<URLResourceKey> = [.isDirectoryKey, .isRegularFileKey, .isSymbolicLinkKey]
+
+        var pendingURLs = Array(selectedURLs.reversed())
+
+        var visitedPaths: Set<String> = []
+
+        var sourceURLs: [URL] = []
+
+        while let url = pendingURLs.popLast() {
+            guard visitedPaths.insert(url.standardizedFileURL.path).inserted else {
+                continue
+            }
+
+            do {
+                let values = try url.resourceValues(forKeys: keys)
+
+                guard values.isSymbolicLink != true else {
+                    continue
+                }
+
+                if values.isDirectory == true {
+                    let children = try FileManager.default.contentsOfDirectory(at: url, includingPropertiesForKeys: Array(keys))
+
+                    pendingURLs.append(contentsOf: children.reversed())
+                    
+                } else if values.isRegularFile == true, url.pathExtension.lowercased() == "pdf" {
+                    sourceURLs.append(url)
+                }
+            } catch {
+                recordImportFailure(error, url, "Read Import Source", &failures)
+            }
+        }
+
+        return sourceURLs
+    }
+
+    private static func recordImportFailure(_ error: Error, _ url: URL, _ operation: String, _ failures: inout [String]) {
+
+        guard let appError = AppError.presentable(error) else {
             return
         }
 
-        if sourceURLs.count == 1 {
+        AppLogger.record(appError, operation, url)
+
+        failures.append("\(url.lastPathComponent): \(appError.userMessage)")
+    }
+
+    private static func showImportSummary(_ libraryViewState: LibraryViewState, _ importedCount: Int, _ sourceCount: Int, _ failures: [String]) {
+
+        let countMessage = importedCount == 1 ? "1 PDF was imported." : "\(importedCount) PDFs were imported."
+
+        if failures.isEmpty {
+            let message = importedCount == 0 ? "No PDFs were found in the selection." : countMessage
+
+            libraryViewState.alertContent = .importSummary(title: "Import PDFs", message: message)
+            return
+        }
+
+        if sourceCount == 1, importedCount == 0, failures.count == 1 {
             libraryViewState.errorTitle = "PDF Could Not Be Imported"
-            
-            libraryViewState.appError = firstFailure.error
-            
-            return
+        } else {
+            libraryViewState.errorTitle = importedCount == 0 ? "PDFs Could Not Be Imported" : "Some PDFs Could Not Be Imported"
         }
 
-        let messages = failures.map {
-            "\($0.url.lastPathComponent): \($0.error.userMessage)"
-        }.joined(separator: "\n")
+        let result = sourceCount > 1 && importedCount < sourceCount ? "\(importedCount) of \(sourceCount) PDFs were imported." : countMessage
 
-        libraryViewState.errorTitle = importedURLs.isEmpty ? "PDFs Could Not Be Imported" : "Some PDFs Could Not Be Imported"
+        let messages = failures.joined(separator: "\n")
 
-        libraryViewState.appError = .error("\(importedURLs.count) of \(sourceURLs.count) PDFs were imported.\n\n\(messages)")
+        libraryViewState.appError = .error("\(result)\n\n\(messages)")
     }
 
     static func exportPDF(_ libraryViewState: LibraryViewState, _ pdfFile: PDFFile) {
