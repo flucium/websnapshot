@@ -19,6 +19,8 @@ struct LibraryView:View {
 
     @Environment(\.requestPDFPreview) private var requestPDFPreview
 
+    @Environment(\.showLibraryHistory) private var showLibraryHistory
+
     @Query private var pdfFiles: [PDFFile]
     
     @Query private var pdfTags: [PDFTag]
@@ -200,7 +202,9 @@ struct LibraryView:View {
             }
             .frame(minWidth: 300, maxWidth: .infinity, maxHeight: .infinity)
 
-            snapshotHistorySidebar(selectedPDFRow)
+            if showLibraryHistory {
+                snapshotHistorySidebar(selectedPDFRow)
+            }
         }
     }
 
