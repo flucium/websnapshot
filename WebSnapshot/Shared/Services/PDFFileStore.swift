@@ -5,6 +5,7 @@ enum PDFFileStore {
     static func availableURL(_ directory: URL, _ fileName: String) -> URL {
         
         var candidate = directory.appendingPathComponent(fileName)
+        
         var suffix = 2
         
         while FileIO.exists(candidate) {
