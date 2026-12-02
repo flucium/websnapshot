@@ -34,11 +34,21 @@ func importPDFsPanel() -> [URL]? {
     let panel = NSOpenPanel()
 
     panel.allowedContentTypes = [.pdf]
+    
+    // File
     panel.canChooseFiles = true
-    panel.canChooseDirectories = false
+    
+    // Directory
+    panel.canChooseDirectories = true
+    
+    // Multiple
     panel.allowsMultipleSelection = true
+    
     panel.title = "Import PDFs"
+    
     panel.prompt = "Import"
+    
+    panel.message = "Select PDFs or folders. PDFs in subfolders will also be imported."
 
     return panel.runModal() == .OK ? panel.urls : nil
 }
