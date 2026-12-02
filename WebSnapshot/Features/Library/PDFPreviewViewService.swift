@@ -33,6 +33,7 @@ final class PDFPreviewViewService {
     }
 
     private nonisolated static func renderFirstPage(_ url: URL, _ syncFolder: URL?) throws -> PDFPreviewViewState.PreviewImages {
+        
         try Task.checkCancellation()
 
         return try withPDFPreviewAccess(url, syncFolder) {
@@ -100,7 +101,9 @@ extension PDFPreviewRequest {
         withPDFPreviewAccess(url, syncFolder) {
 
             if let status = try? url.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey]).ubiquitousItemDownloadingStatus {
+                
                 return status == .notDownloaded
+                
             }
 
             return isSynced && FileIO.availability(url) != .available

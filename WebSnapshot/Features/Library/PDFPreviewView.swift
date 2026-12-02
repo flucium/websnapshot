@@ -36,10 +36,12 @@ struct PDFPreviewView: View {
                 
                 case .loading:
                     let title: LocalizedStringKey = pdfPreviewRequest.needsDownload ? "Downloading from iCloud…" : "Preparing Preview…"
+                    
                     ProgressView(title)
                     
                 case .ready(let images):
                     let pageTop = pdfPreviewViewState.showsFullPage ? nil : images.pageTop
+                    
                     Image(pageTop ?? images.fullPage, scale: 1, label: Text(pageTop == nil ? "First PDF page" : "Top of first PDF page"))
                         .resizable()
                         .scaledToFit()
