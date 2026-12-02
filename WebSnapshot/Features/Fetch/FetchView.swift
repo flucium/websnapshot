@@ -25,6 +25,7 @@ struct FetchView: View {
         }
         .onChange(of: fetchViewState.webPage.url) {
             _, url in
+            
             guard let url, url.isSupportedWebURL else {
                 return
             }
@@ -44,6 +45,7 @@ struct FetchView: View {
                     FetchViewService.loadWebPage(fetchViewState)
                 }
             
+            // <Load, Clear, Save Buttons>
             Button("Load", action: {
                 FetchViewService.loadWebPage(fetchViewState)
             })
@@ -57,10 +59,11 @@ struct FetchView: View {
                 FetchViewService.saveWebPage(fetchViewState,modelContext,storageSettings,  librarySyncService)
             })
             .disabled(fetchViewState.isSaving || fetchViewState.webPage.isLoading)
-
+            // </Load, Clear, Save Buttons>
         }
         .alert(item:$fetchViewState.appError){
             appError in
+            
             AlertModal.show(fetchViewState.failedOperation?.errorTitle ?? "Operation Could Not Be Completed",appError) {
                 FetchViewService.retryFailedOperation(fetchViewState, modelContext, storageSettings, librarySyncService)
             }
@@ -70,21 +73,26 @@ struct FetchView: View {
 
     private func exportProgressView() -> some View {
         HStack(spacing: 12) {
-            ProgressView().controlSize(.small)
+            
+            ProgressView()
+                .controlSize(.small)
 
             VStack(alignment: .leading, spacing: 3) {
                 Text(fetchViewState.isCancellingSave ? "Cancelling…" : fetchViewState.exportState?.title ?? "Preparing Page")
                     .font(.callout.weight(.medium))
 
                 if let progress = fetchViewState.exportState {
+                    
                     Text(progress.detail)
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                    
                 }
             }
 
             Spacer()
 
+            // Fetch cacel
             Button("Cancel") {
                 fetchViewState.cancelSave()
             }
@@ -92,17 +100,25 @@ struct FetchView: View {
         }
         .padding(.horizontal)
         .padding(.bottom, 10)
+        
     }
 
     func webView() -> some View{
+        
         ZStack{
+        
             if fetchViewState.webPage.url == nil {
+            
                 Color(nsColor: .windowBackgroundColor)
+                
             }else{
+                
+                // WebView
                 WebView(fetchViewState.webPage)
                     .disabled(fetchViewState.isSaving)
                     .allowsHitTesting(!fetchViewState.isSaving)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                
             }
         }
     }
