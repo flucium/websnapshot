@@ -5,10 +5,14 @@ import SwiftData
 
 @MainActor
 final class LibraryPDFFileMonitor: ObservableObject {
+    
     struct Change {
         let fileID: PersistentIdentifier
+        
         let url: URL
+        
         let wasDeleted: Bool
+        
         var wasModified = false
     }
 
@@ -20,6 +24,7 @@ final class LibraryPDFFileMonitor: ObservableObject {
 
         for key in Array(pdfFileMonitors.keys) where fileIDs.contains(key) == false {
             pdfFileMonitors[key]?.stop()
+            
             pdfFileMonitors[key] = nil
         }
 
@@ -39,9 +44,12 @@ final class LibraryPDFFileMonitor: ObservableObject {
 
             pdfFileMonitors[key]?.stop()
             
-            let pdfFileMonitor = PDFFileMonitor(url) { missingURL, wasDeleted, wasModified in
+            let pdfFileMonitor = PDFFileMonitor(url) {
                 
-                Task { @MainActor in
+                missingURL, wasDeleted, wasModified in
+                
+                Task {
+                    @MainActor in
                     onMissing(Change(fileID: key, url: missingURL, wasDeleted: wasDeleted, wasModified: wasModified))
                 }
                 
@@ -52,6 +60,7 @@ final class LibraryPDFFileMonitor: ObservableObject {
             if pdfFileMonitor.start() == false && FileManager.default.fileExists(atPath: url.path) {
                 AppLogger.recordDiagnostic("The file monitor could not be started.","Monitor PDF",url)
             }
+            
         }
     }
 
@@ -79,6 +88,7 @@ private final class PDFFileMonitor {
     
     init(_ url: URL, _ onMissing: @escaping (URL, Bool, Bool) -> Void) {
         self.url = url
+        
         self.onMissing = onMissing
     }
 
@@ -87,6 +97,7 @@ private final class PDFFileMonitor {
     }
 
     func start() -> Bool {
+        
         guard source == nil else {
             return true
         }
@@ -94,14 +105,18 @@ private final class PDFFileMonitor {
         isAccessingSecurityScopedResource = url.startAccessingSecurityScopedResource()
 
         guard FileManager.default.fileExists(atPath: url.path) else {
+            
             stopAccessingSecurityScopedResource()
+            
             onMissing(url, false, false)
+            
             return false
         }
 
         fileDescriptor = open(url.path, O_EVTONLY)
 
         guard fileDescriptor >= 0 else {
+            
             stopAccessingSecurityScopedResource()
 
             if FileManager.default.fileExists(atPath: url.path) == false {
@@ -113,10 +128,14 @@ private final class PDFFileMonitor {
 
         let source = DispatchSource.makeFileSystemObjectSource(fileDescriptor: fileDescriptor, eventMask: [.delete, .rename, .revoke, .write, .extend], queue: .main )
 
-        source.setEventHandler { [weak self, weak source] in
+        source.setEventHandler {
+            [weak self, weak source] in
+            
             let wasDeleted = source?.data.contains(.delete) == true
             
-            Task { @MainActor in
+            Task {
+                @MainActor in
+                
                 self?.handleFileEvent(wasDeleted)
             }
         }
@@ -128,6 +147,7 @@ private final class PDFFileMonitor {
         }
 
         self.source = source
+        
         source.resume()
 
         return true
@@ -143,18 +163,24 @@ private final class PDFFileMonitor {
     }
 
     private func handleFileEvent(_ wasDeleted: Bool) {
+        
         guard FileManager.default.fileExists( atPath: url.path) == false else {
             stop()
+            
             _ = start()
+            
             onMissing(url, false, true)
+            
             return
         }
 
         onMissing(url, wasDeleted, false)
+        
         stop()
     }
 
     private func stopAccessingSecurityScopedResource() {
+        
         guard isAccessingSecurityScopedResource else {
             return
         }
