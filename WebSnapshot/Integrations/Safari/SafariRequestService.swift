@@ -37,7 +37,9 @@ final class SafariRequestService: ObservableObject {
     }
 
     convenience init(_ capture: @escaping Capture) {
-        self.init { url, context, onStart, _ in
+        self.init {
+            url, context, onStart, _ in
+            
             try await capture(url, context, onStart)
         }
     }
@@ -102,6 +104,7 @@ final class SafariRequestService: ObservableObject {
                         }
 
                         self.safariRequestState.webPage = page
+                        
                     }, {
                         progress in
 
@@ -110,6 +113,7 @@ final class SafariRequestService: ObservableObject {
                         }
 
                         self.safariRequestState.exportState = progress
+                        
                         self.safariRequestState.status = progress.title
                     })
 

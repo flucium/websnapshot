@@ -68,13 +68,17 @@ final class SafariCaptureProgressWindow: NSWindowController, NSWindowDelegate {
         let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 480, height: 280), styleMask: [.titled, .closable], backing: .buffered, defer: false)
         
         panel.title = "Saving Webpages"
+        
         panel.isReleasedWhenClosed = false
+        
         panel.hidesOnDeactivate = false
+        
         panel.contentView = NSHostingView(rootView: SafariCaptureProgressView(safariRequests: safariRequests))
 
         super.init(window: panel)
 
         panel.delegate = self
+        
         panel.center()
     }
 
@@ -83,8 +87,10 @@ final class SafariCaptureProgressWindow: NSWindowController, NSWindowDelegate {
     }
 
     func update() {
+        
         guard let request = safariRequests.safariRequestState.current, safariRequests.safariRequestState.appError == nil else {
             window?.orderOut(nil)
+            
             return
         }
 
@@ -93,12 +99,16 @@ final class SafariCaptureProgressWindow: NSWindowController, NSWindowDelegate {
         }
 
         prepareForSafariDialog()
+        
         showWindow(nil)
     }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
+        
         hiddenRequestID = safariRequests.safariRequestState.current?.id
+        
         safariRequests.cancel()
+        
         return true
     }
 }
