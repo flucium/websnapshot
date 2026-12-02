@@ -13,7 +13,9 @@ struct LibraryTagEditorView: View {
     let close: () -> Void
 
     var body: some View {
+        
         VStack(spacing: 0) {
+        
             header
 
             Divider()
@@ -21,6 +23,7 @@ struct LibraryTagEditorView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
                     newTagSection
+            
                     selectedTagsSection
                 }
                 .padding(24)
@@ -65,6 +68,7 @@ struct LibraryTagEditorView: View {
 
     private var newTagSection: some View {
         VStack(alignment: .leading, spacing: 10) {
+            
             sectionTitle("Add a Tag",  "plus.circle")
 
             HStack(spacing: 10) {
@@ -86,6 +90,7 @@ struct LibraryTagEditorView: View {
 
     private var selectedTagsSection: some View {
         VStack(alignment: .leading, spacing: 10) {
+            
             HStack {
                 sectionTitle("Selected Tags",  "checkmark.circle")
 
@@ -116,9 +121,11 @@ struct LibraryTagEditorView: View {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 120), alignment: .leading)], alignment: .leading, spacing: 8) {
                     ForEach(libraryTagEditorViewState.tagNames, id: \.self) {
                         tagName in
+                        
                         SelectedTagButton(tagName) {
                             removeTag(tagName)
                         }
+                    
                     }
                 }
             }
@@ -173,10 +180,12 @@ struct LibraryTagEditorView: View {
 
 private struct SelectedTagButton: View {
     let name: String
+    
     let remove: () -> Void
 
     init(_ name: String, _ remove: @escaping () -> Void) {
         self.name = name
+        
         self.remove = remove
     }
 
@@ -208,4 +217,5 @@ private struct SelectedTagButton: View {
         .help("Remove \(name)")
         .accessibilityLabel("Remove \(name)")
     }
+    
 }

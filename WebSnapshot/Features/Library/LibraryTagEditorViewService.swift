@@ -4,6 +4,7 @@ import SwiftData
 @MainActor
 final class LibraryTagEditorViewService {
     static func addNewTag(_ libraryTagEditorViewState: LibraryTagEditorViewState) {
+        
         libraryTagEditorViewState.tagNames = PDFTagService.addingTag(libraryTagEditorViewState.newTagName,libraryTagEditorViewState.tagNames)
 
         libraryTagEditorViewState.newTagName = String()
