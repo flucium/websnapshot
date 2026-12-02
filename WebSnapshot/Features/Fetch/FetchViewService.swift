@@ -17,6 +17,7 @@ final class FetchViewService {
 
         fetchViewState.loadTask = Task {
             do {
+                
                 _ = try await fetch(input) {
                     page in
                     
@@ -44,7 +45,7 @@ final class FetchViewService {
                     return
                 }
                 
-                handle(error,  .load,  fetchViewState,  URL.supportedWebURL(input))
+                handle(error, .load, fetchViewState, URL.supportedWebURL(input))
                 
                 fetchViewState.finishLoad(requestID)
             }
@@ -111,6 +112,7 @@ final class FetchViewService {
     }
 
     static func retryFailedOperation( _ fetchViewState: FetchViewState, _ modelContext: ModelContext, _ storageSettings: [StorageSettings], _ librarySyncService: LibrarySyncService ) {
+        
         switch fetchViewState.failedOperation {
             
         case .load:
@@ -148,6 +150,7 @@ final class FetchViewService {
     }
 
     private static func handle(_ error: Error,_ fetchViewStateOperation: FetchViewState.Operation,_ fetchViewState: FetchViewState,_ targetURL: URL? = nil) {
+        
         guard let appError = AppError.presentable(error) else {
             return
         }

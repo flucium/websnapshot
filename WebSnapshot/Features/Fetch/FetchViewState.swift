@@ -23,6 +23,7 @@ final class FetchViewState : WebState{
 
     enum Operation: Equatable {
         case load
+        
         case save
 
         var errorTitle: String {
@@ -75,6 +76,7 @@ final class FetchViewState : WebState{
     }
 
     func beginSave() -> UUID? {
+        
         guard !isSaving, saveTask == nil else {
             return nil
         }
@@ -97,6 +99,7 @@ final class FetchViewState : WebState{
     }
 
     func updateExportState(_ progress: WebPDFExportState, _ id: UUID) {
+        
         guard isCurrentSave(id), !isCancellingSave else {
             return
         }
