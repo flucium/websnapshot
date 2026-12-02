@@ -24,6 +24,7 @@ final class SettingsViewService {
                     guard let selected = chooseDirectory(SyncFileStore.defaultCloudDriveURL, "Allow Access to iCloud Drive", "Enable Sync") else {
                         return false
                     }
+                    
                     try await librarySyncService.setEnabled(true, context, drive: selected)
                 }
                 
@@ -33,7 +34,9 @@ final class SettingsViewService {
                 }
                 
                 if try LibrarySyncService.localStorageURL(saved) != nil {
+                    
                     try await librarySyncService.setEnabled(false, context)
+                    
                 } else {
                     
                     let initial = saved.previousFixedStoragePath.map {
@@ -71,6 +74,7 @@ final class SettingsViewService {
             try librarySyncService.reconnect(selected, context)
             
             clearError(settingsViewState)
+            
         } catch {
             handle(error, "Sync Folder Could Not Be Reconnected", "Reconnect sync folder", settingsViewState)
         }
@@ -78,7 +82,9 @@ final class SettingsViewService {
     
     @discardableResult
     static func saveAppearance(_ settingsViewState: SettingsViewState,_ modelContext: ModelContext,_ appearance: AppearanceSettings.Appearance) -> Bool {
+        
         do {
+            
             guard try AppearanceSettingsService.load(modelContext).appearance != appearance else {
                 return true
             }
@@ -97,6 +103,7 @@ final class SettingsViewService {
 
     @discardableResult
     static func saveStorage(_ settingsViewState: SettingsViewState,_ modelContext: ModelContext,_ storage: StorageSettings.Storage, _ librarySyncService: LibrarySyncService) -> Bool {
+        
         do {
             guard try StorageSettingsService.load(modelContext).storage != storage else {
                 return true
@@ -116,6 +123,7 @@ final class SettingsViewService {
 
     @discardableResult
     static func saveDeletion(_ settingsViewState: SettingsViewState, _ modelContext: ModelContext, _ confirmBeforeDeleting: Bool, _ moveDeletedFilesToTrash: Bool) -> Bool {
+        
         do {
             let settings = try StorageSettingsService.load(modelContext)
 
@@ -159,13 +167,16 @@ final class SettingsViewService {
     }
 
     static func refreshContentCache(_ settingsViewState: SettingsViewState, _ modelContext: ModelContext, _ contentService: LibraryContentService) {
+        
         guard let task = contentService.refreshContentCache(modelContext) else {
             return
         }
         
         clearError(settingsViewState)
 
-        Task { @MainActor in
+        Task {
+            @MainActor in
+            
             do {
                 try await task.value
             } catch {
@@ -176,14 +187,18 @@ final class SettingsViewService {
 
     @discardableResult
     static func deleteLibrary(_ settingsViewState: SettingsViewState, _ context: ModelContext, _ librarySyncService: LibrarySyncService, libraryContentService: LibraryContentService) -> Bool {
+        
         guard !libraryContentService.state.isRefreshingCache else {
             return false
         }
 
         do {
             try LibraryService.deleteAll(context, librarySyncService)
+            
             libraryContentService.libraryDidClear()
+            
             clearError(settingsViewState)
+            
             return true
         } catch {
             handle(error, "Library Could Not Be Deleted", "Delete all library files and tags", settingsViewState)
@@ -198,6 +213,7 @@ final class SettingsViewService {
     }
 
     private static func handle(_ error: Error,_ title: String,_ operation: String,_ state: SettingsViewState,_ targetURL: URL? = nil) {
+        
         guard let appError = AppError.presentable(error) else {
             return
         }

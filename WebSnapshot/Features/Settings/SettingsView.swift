@@ -15,9 +15,13 @@ struct SettingsView: View {
     
     @Query private var storageSettings: [StorageSettings]
 
-    private var librarySyncState: LibrarySyncState { librarySyncService.librarySyncState }
+    private var librarySyncState: LibrarySyncState {
+        librarySyncService.librarySyncState
+    }
 
-    private var libraryContentState: LibraryContentState { libraryContentService.state }
+    private var libraryContentState: LibraryContentState {
+        libraryContentService.state
+    }
 
     private var savedAppearance: AppearanceSettings.Appearance {
         AppearanceSettingsService.appearance(appearanceSettings)
@@ -70,12 +74,14 @@ struct SettingsView: View {
         .disabled(librarySyncState.isSwitching)
         .task(id: savedAppearance) {
             let appearance = savedAppearance
+            
             if settingsViewState.selectedAppearance != appearance {
                 settingsViewState.selectedAppearance = appearance
             }
         }
         .task(id: savedStorage) {
             let storage = savedStorage
+            
             if settingsViewState.selectedStorage != storage {
                 settingsViewState.selectedStorage = storage
             }
@@ -95,20 +101,26 @@ struct SettingsView: View {
                 settingsViewState.selectedMoveToTrash = savedMoveToTrash
             }
         }
-        .onChange(of: settingsViewState.selectedDeletionConfirmation) { _, enabled in
+        .onChange(of: settingsViewState.selectedDeletionConfirmation) {
+            _, enabled in
+            
             let previousValue = savedDeletionConfirmation
 
             guard enabled != previousValue else {
                 return
             }
 
-            Task { @MainActor in
+            Task {
+                @MainActor in
+                
                 if !SettingsViewService.saveDeletion(settingsViewState, modelContext, enabled, savedMoveToTrash) {
                     settingsViewState.selectedDeletionConfirmation = previousValue
                 }
             }
         }
-        .onChange(of: settingsViewState.selectedMoveToTrash) { _, enabled in
+        .onChange(of: settingsViewState.selectedMoveToTrash) {
+            _, enabled in
+            
             let previousValue = savedMoveToTrash
 
             guard enabled != previousValue else {
@@ -121,13 +133,15 @@ struct SettingsView: View {
                 }
             }
         }
-        .onChange(of: settingsViewState.selectedSync) { _, enabled in
+        .onChange(of: settingsViewState.selectedSync) {
+            _, enabled in
             
             guard enabled != savedSync else {
                 return
             }
             
-            Task { @MainActor in
+            Task {
+                @MainActor in
             
                 let succeeded = await SettingsViewService.changeSync(settingsViewState, modelContext, enabled, librarySyncService)
                 
@@ -174,17 +188,19 @@ struct SettingsView: View {
         }
         .alert(item: $settingsViewState.appError) {
             appError in
+            
             AlertModal.show(settingsViewState.errorTitle, appError)
         }
         .confirmationDialog(savedMoveToTrash ? "Move All Library Files to Trash and Delete All Tags?" : "Delete All Library Files and Tags?", isPresented: $settingsViewState.showDeleteLibraryConfirmation, titleVisibility: .visible) {
+          
             Button(savedMoveToTrash ? "Move to Trash" : "Delete All", role: .destructive) {
                 SettingsViewService.deleteLibrary(settingsViewState, modelContext, librarySyncService, libraryContentService: libraryContentService)
             }
-            Button("Cancel", role: .cancel) {}
+            
+            Button("Cancel", role: .cancel){}
         } message: {
-            Text(savedMoveToTrash
-                 ? "All PDFs in the Library will be moved to Trash. All tags will be permanently deleted."
-                 : "All PDFs in the Library will be permanently deleted from their saved locations, along with all tags. This cannot be undone.")
+            Text(savedMoveToTrash ? "All PDFs in the Library will be moved to Trash. All tags will be permanently deleted." : "All PDFs in the Library will be permanently deleted from their saved locations, along with all tags. This cannot be undone.")
+            
             if savedSync {
                 Text("This deletion will also sync to your other devices.")
             }
@@ -208,14 +224,20 @@ struct SettingsView: View {
 
             Picker("Appearance", selection: Binding {
                 settingsViewState.selectedAppearance
-            } set: { appearance in
-                Task { @MainActor in
+            } set: {
+                appearance in
+                
+                Task {
+                    @MainActor in
+                    
                     settingsViewState.selectedAppearance = appearance
                 }
+                
             }) {
 
                 ForEach(AppearanceSettings.Appearance.allCases) {
                     appearance in
+                    
                     Text(AppearanceSettingsService.title(appearance))
                         .tag(appearance)
 
@@ -231,16 +253,23 @@ struct SettingsView: View {
     private func icloudSyncView() -> some View{
         SettingsSection("icloud") {
             VStack(alignment: .leading, spacing: 3) {
+                
                 Text("Sync").font(.headline)
+                
                 Text("Keep your PDFs and tags in iCloud Drive/websnapshot.")
                     .font(.subheadline).foregroundStyle(.secondary)
+                
                 Text("Allow access to iCloud Drive once. The websnapshot folder is created automatically when Sync turns on.")
                     .font(.callout).foregroundStyle(.secondary)
             }
             Picker("Sync", selection: Binding {
                 settingsViewState.selectedSync
-            } set: { enabled in
-                Task { @MainActor in
+            } set: {
+                enabled in
+                
+                Task {
+                    @MainActor in
+                    
                     settingsViewState.selectedSync = enabled
                 }
             }) {
@@ -250,23 +279,33 @@ struct SettingsView: View {
             .labelsHidden()
             .pickerStyle(.segmented)
             .frame(maxWidth: 360)
+            
             if librarySyncState.isSwitching {
                 HStack {
+                
                     ProgressView().controlSize(.small)
+                    
                     Text("Copying library…")
+                    
                 }.font(.callout).foregroundStyle(.secondary)
+                
             } else if savedSync {
+                
                 Text("Turning Sync off copies PDFs to your previous Fixed folder, or asks for a folder if Storage was Flexibility.")
                     .font(.callout).foregroundStyle(.secondary)
+                
             }
+            
             if let error = librarySyncState.lastError {
                 Text(error.userMessage).font(.callout).foregroundStyle(.secondary)
             }
+            
             if storageSettings.first?.syncDriveBookmarkData != nil || storageSettings.first?.syncFolderBookmarkData != nil {
                 HStack {
                     Button("Reconnect iCloud Drive…") {
                         SettingsViewService.reconnectSync(settingsViewState, modelContext, librarySyncService)
                     }
+                    
                     if savedSync {
                         Button("Retry Sync") {
                             Task {
@@ -297,12 +336,17 @@ struct SettingsView: View {
 
             Picker("Storage", selection: Binding {
                 settingsViewState.selectedStorage
-            } set: { storage in
-                Task { @MainActor in
+            } set: {
+                storage in
+                
+                Task {
+                    @MainActor in
+                    
                     settingsViewState.selectedStorage = storage
                 }
             }) {
-                ForEach(StorageSettings.Storage.allCases) { storage in
+                ForEach(StorageSettings.Storage.allCases) {
+                    storage in
 
                     Text(StorageSettingsService.title(storage))
                         .tag(storage)
@@ -343,6 +387,7 @@ struct SettingsView: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text("Deletion")
                     .font(.headline)
+                
                 Text("Choose how files are deleted from the Library.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
@@ -350,8 +395,12 @@ struct SettingsView: View {
 
             Toggle("Ask for confirmation before deleting", isOn: Binding {
                 settingsViewState.selectedDeletionConfirmation
-            } set: { enabled in
-                Task { @MainActor in
+            } set: {
+                enabled in
+                
+                Task {
+                    @MainActor in
+                    
                     settingsViewState.selectedDeletionConfirmation = enabled
                 }
             })
@@ -359,8 +408,12 @@ struct SettingsView: View {
 
             Toggle("Move deleted files to Trash", isOn: Binding {
                 settingsViewState.selectedMoveToTrash
-            } set: { enabled in
-                Task { @MainActor in
+            } set: {
+                enabled in
+                
+                Task {
+                    @MainActor in
+                    
                     settingsViewState.selectedMoveToTrash = enabled
                 }
             })
@@ -373,6 +426,7 @@ struct SettingsView: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text("Search Cache")
                     .font(.headline)
+                
                 Text(
                     "Rebuild searchable text and remove library entries for PDFs that have been deleted."
                 )
@@ -389,6 +443,7 @@ struct SettingsView: View {
             if libraryContentState.isRefreshingCache {
                 HStack {
                     ProgressView().controlSize(.small)
+                  
                     if libraryContentState.pendingCount > 0 {
                         Text(
                             "Refreshing… (\(libraryContentState.pendingCount) PDFs remaining)"
@@ -399,16 +454,14 @@ struct SettingsView: View {
                 }
                 .font(.callout)
                 .foregroundStyle(.secondary)
+                
             } else if let result = libraryContentState.cacheRefreshResult {
-                Text(
-                    "Refreshed \(result.refreshedCount) PDFs. Removed \(result.removedCount) deleted PDFs."
-                )
+                Text("Refreshed \(result.refreshedCount) PDFs. Removed \(result.removedCount) deleted PDFs.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
+                
                 if result.unavailableCount > 0 {
-                    Text(
-                        "Could not refresh: \(result.unavailableCount) PDFs."
-                    )
+                    Text("Could not refresh: \(result.unavailableCount) PDFs.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
                 }
@@ -425,8 +478,10 @@ struct SettingsView: View {
     private func deleteLibraryView() -> some View {
         SettingsSection("trash", isDestructive: true) {
             VStack(alignment: .leading, spacing: 3) {
+                
                 Text("Delete Library")
                     .font(.headline)
+                
                 Text(savedMoveToTrash
                      ? "Move all PDFs in the Library to Trash and permanently delete all tags."
                      : "Permanently delete all PDFs in the Library and all tags.")
@@ -450,12 +505,16 @@ struct SettingsView: View {
 
 private struct SettingsSection<Content: View>: View {
     let systemImage: String
+    
     let isDestructive: Bool
+    
     let content: Content
 
     init(_ systemImage: String, isDestructive: Bool = false, @ViewBuilder content: () -> Content) {
         self.systemImage = systemImage
+        
         self.isDestructive = isDestructive
+        
         self.content = content()
     }
 
