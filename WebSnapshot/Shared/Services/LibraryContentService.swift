@@ -81,7 +81,9 @@ final class LibraryContentService: ObservableObject {
 
         state.cacheRefreshResult = nil
 
-        let task = Task(priority: .utility) { @MainActor in
+        let task = Task(priority: .utility) {
+            @MainActor in
+            
             defer {
                 self.state.isRefreshingCache = false
                 self.cacheRefreshTask = nil
