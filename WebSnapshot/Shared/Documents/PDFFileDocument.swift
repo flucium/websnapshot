@@ -3,7 +3,9 @@ import UniformTypeIdentifiers
 
 struct PDFFileDocument: FileDocument {
     
-    static var readableContentTypes: [UTType] { [.pdf] }
+    static var readableContentTypes: [UTType] {
+        [.pdf]
+    }
 
     var data: Data
 
