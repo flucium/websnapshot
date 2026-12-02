@@ -99,10 +99,18 @@ struct LibraryView:View {
             }
             
         }
-        .alert(item: $libraryViewState.appError) {
-            appError in
-            
-            AlertModal.show(libraryViewState.errorTitle, appError)
+        .alert(item: $libraryViewState.alertContent) {
+            alertContent in
+
+            switch alertContent {
+                
+            case .error(let appError):
+                AlertModal.show(libraryViewState.errorTitle, appError)
+                
+            case .importSummary(let title, let message, _):
+                Alert(title: Text(title), message: Text(message), dismissButton: .default(Text("OK")))
+                
+            }
         }
         .confirmationDialog(moveDeletedFilesToTrash ? "Move PDF to Trash?" : "Delete PDF?", isPresented: $libraryViewState.showDeleteConfirmation, titleVisibility: .visible) {
             
