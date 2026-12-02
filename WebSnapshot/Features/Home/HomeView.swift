@@ -12,7 +12,9 @@ struct HomeView: View {
     
     @Binding var settingsRequested: Bool
     
-    private var librarySyncState: LibrarySyncState { librarySyncService.librarySyncState }
+    private var librarySyncState: LibrarySyncState {
+        librarySyncService.librarySyncState
+    }
 
     private var appearance: AppearanceSettings.Appearance {
         appearance(appearanceSettings)
@@ -24,10 +26,13 @@ struct HomeView: View {
 
     private func updateApplicationAppearance(_ appearance: AppearanceSettings.Appearance) {
         let applicationAppearance: NSAppearance? = switch appearance {
+            
         case .light:
             NSAppearance(named: .aqua)
+        
         case .dark:
             NSAppearance(named: .darkAqua)
+            
         case .system:
             nil
         }
@@ -36,6 +41,7 @@ struct HomeView: View {
 
         for window in NSApp.windows {
             window.appearance = applicationAppearance
+            
             window.contentView?.appearance = applicationAppearance
         }
     }
@@ -43,20 +49,27 @@ struct HomeView: View {
     @ViewBuilder
     private func detail(_ navigationDestination: NavigationDestination?) -> some View {
         switch navigationDestination {
+            
         case .fetch:
             FetchView()
+            
         case .library:
             LibraryView()
+        
         case .settings:
             SettingsView()
+        
         default:
             EmptyView()
+        
         }
     }
 
     var body: some View {
+        // Side
         NavigationSplitView {
             List(selection: $homeViewState.navigationDestination) {
+                
                 NavigationLink(value: NavigationDestination.fetch) {
                     Label("Fetch", systemImage: "magnifyingglass")
                 }
@@ -68,6 +81,7 @@ struct HomeView: View {
                 NavigationLink(value: NavigationDestination.settings) {
                     Label("Settings", systemImage: "gear")
                 }
+                
             }
         } detail: {
             detail(homeViewState.navigationDestination)
@@ -77,7 +91,9 @@ struct HomeView: View {
         }
         .disabled(librarySyncState.isSwitching)
         .onChange(of: appearance) {
+            
             _, changedAppearance in
+            
             updateApplicationAppearance(changedAppearance)
         }
         .onChange(of: settingsRequested, initial: true) {
