@@ -89,6 +89,7 @@ enum WebPDFService {
 
     @discardableResult
     static func preparePageForPDFExport(_ webPage:WebPage, limits: Limits = Limits(), onProgress: (WebPDFExportState) -> Void = { _ in }) async throws -> Double {
+        
         let started = ContinuousClock().now
 
         return try await preparePageForPDFExport(webPage, limits, started, started + limits.preparationTimeout, onProgress) {}
@@ -97,12 +98,16 @@ enum WebPDFService {
     static private func preparePageForPDFExport(_ webPage: WebPage, _ limits: Limits, _ started: ContinuousClock.Instant, _ deadline: ContinuousClock.Instant, _ onProgress: (WebPDFExportState) -> Void, _ validate: () async throws -> Void) async throws -> Double {
 
         let clock = ContinuousClock()
+        
         var previous: (height: Double, remaining: Double, offset: Double)?
+        
         var stableSince: ContinuousClock.Instant?
+        
         var lastProgress = clock.now
 
         while true {
             try Task.checkCancellation()
+            
             try await validate()
 
             guard clock.now < deadline else {
@@ -116,6 +121,7 @@ enum WebPDFService {
             }
 
             onProgress(WebPDFExportState(elapsed: elapsed(started), height: position.height))
+            
             try Task.checkCancellation()
 
             let unchanged = previous.map { abs(position.height - $0.height) <= 1 } ?? false
@@ -145,6 +151,7 @@ enum WebPDFService {
             previous = position
 
             try await scrollTowardBottomForPDF(webPage)
+            
             try await Task.sleep(for: limits.scrollInterval)
         }
     }
