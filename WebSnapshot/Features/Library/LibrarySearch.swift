@@ -15,10 +15,13 @@ enum LibrarySearch {
         }
         
         switch librarySerchMode {
+            
         case .all:
             return titleMatches || tagMatches || (pdfFile.searchableText?.localizedCaseInsensitiveContains(text) ?? false)
+        
         case .title:
             return titleMatches
+        
         case .tag:
             return tagMatches
         }

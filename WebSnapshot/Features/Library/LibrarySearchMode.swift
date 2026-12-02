@@ -5,12 +5,16 @@ enum LibrarySearchMode: CaseIterable, Hashable {
 
     var title: String {
         switch self {
+            
         case .all:
             "All"
+        
         case .title:
             "Title"
+        
         case .tag:
             "Tag"
         }
+        
     }
 }
