@@ -29,7 +29,9 @@ struct LibraryView:View {
         storageSettings.first?.moveDeletedFilesToTrash ?? true
     }
     
-    private var libraryContentState: LibraryContentState { libraryContentService.state }
+    private var libraryContentState: LibraryContentState {
+        libraryContentService.state
+    }
 
     var body: some View {
         Group {
@@ -46,18 +48,23 @@ struct LibraryView:View {
             
             libraryViewState.cancelTranslation()
         }
-        .onChange(of: availableTagNames) { _, names in
+        .onChange(of: availableTagNames) {
+            _, names in
+            
             if case .tag(let selectedName) = libraryViewState.selectedTag, names.contains(selectedName) == false {
                 libraryViewState.selectedTag = .all
             }
         }
-        .onChange(of: displayedPDFFileIDs) { _, ids in
+        .onChange(of: displayedPDFFileIDs) {
+            _, ids in
+            
             if let selectedID = libraryViewState.selectedPDFRowID, ids.contains(selectedID) == false {
                 libraryViewState.selectedPDFRowID = nil
             }
         }
         .task(id: monitoredPDFFiles) {
             while Task.isCancelled == false {
+                
                 await LibraryViewService.synchronizeLibraryFilesAfterViewUpdate(libraryViewState, modelContext, libraryPDFFileMonitor, librarySyncService, libraryContentService)
 
                 if !libraryContentState.isIndexing {
@@ -78,6 +85,7 @@ struct LibraryView:View {
         }
         .task(id: libraryViewState.selectedPDFFile?.persistentModelID) {
             while libraryViewState.selectedPDFFile != nil, Task.isCancelled == false {
+                
                 LibraryViewService.refreshDisplayedPDF(libraryViewState)
 
                 do {
@@ -85,10 +93,13 @@ struct LibraryView:View {
                 } catch {
                     break
                 }
+            
             }
+            
         }
         .alert(item: $libraryViewState.appError) {
             appError in
+            
             AlertModal.show(libraryViewState.errorTitle, appError)
         }
         .confirmationDialog(moveDeletedFilesToTrash ? "Move PDF to Trash?" : "Delete PDF?", isPresented: $libraryViewState.showDeleteConfirmation, titleVisibility: .visible) {
@@ -104,9 +115,7 @@ struct LibraryView:View {
         } message: {
             
             if let pdfFile = libraryViewState.pendingDeletionPDFFile {
-                Text(moveDeletedFilesToTrash
-                     ? "\(pdfFile.resolvedURL.lastPathComponent) will be moved to Trash."
-                     : "\(pdfFile.resolvedURL.lastPathComponent) will be permanently deleted. This cannot be undone.")
+                Text(moveDeletedFilesToTrash ? "\(pdfFile.resolvedURL.lastPathComponent) will be moved to Trash." : "\(pdfFile.resolvedURL.lastPathComponent) will be permanently deleted. This cannot be undone.")
             }
             
             if storageSettings.first?.syncEnabled == true {
@@ -116,6 +125,7 @@ struct LibraryView:View {
         }
         .sheet(item: $libraryViewState.tagEditorPDFFile,onDismiss: libraryViewState.closeTagEditor) {
             pdfFile in
+            
             LibraryTagEditorView(libraryTagEditorViewState: libraryViewState.libraryTagEditorViewState,pdfFile: pdfFile,close: libraryViewState.closeTagEditor)
         }
     }
@@ -128,17 +138,23 @@ struct LibraryView:View {
                 searchControlsView()
 
                 if libraryContentState.pendingCount > 0 {
+                    
                     HStack {
+                        
                         ProgressView().controlSize(.small)
+                    
                         Text("Preparing content search… (\(libraryContentState.pendingCount) PDFs remaining)")
                             .font(.caption)
                         Spacer()
                     }
                     .padding(.horizontal)
+                    
                 } else if libraryContentState.failedCount > 0 {
+                    
                     HStack {
                         Text("Content search is unavailable for some PDFs.")
                             .font(.caption)
+                    
                         Button("Retry") {
                             libraryContentService.retry()
 
@@ -146,7 +162,9 @@ struct LibraryView:View {
                                 await libraryContentService.index(pdfFiles, modelContext)
                             }
                         }
+                        
                         Spacer()
+                        
                     }
                     .padding(.horizontal)
                 }
@@ -157,9 +175,11 @@ struct LibraryView:View {
                     }
 
                     Button("Export PDF…") {
+                        
                         if let selectedPDFRow {
                             LibraryViewService.exportPDF(libraryViewState, selectedPDFRow)
                         }
+                        
                     }
                     .disabled(selectedPDFRow == nil)
 
@@ -170,9 +190,13 @@ struct LibraryView:View {
                 pdfListView()
 
                 if let selectedPDFRow {
+                    
                     Divider()
+                    
                     pdfMetadataView(selectedPDFRow)
+                    
                 }
+                
             }
             .frame(minWidth: 300, maxWidth: .infinity, maxHeight: .infinity)
 
@@ -183,9 +207,11 @@ struct LibraryView:View {
     private func snapshotHistorySidebar(_ pdfFile: PDFFile?) -> some View {
         Group {
             if let pdfFile {
+                
                 let snapshotHistoryViewState = SnapshotHistoryViewService.makeState(pdfFile, existingPDFFiles)
 
                 snapshotHistoryView(snapshotHistoryViewState, .sidebar)
+                
             } else {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Version History")
@@ -202,6 +228,7 @@ struct LibraryView:View {
     }
 
     private func snapshotHistoryView(_ snapshotHistoryViewState: SnapshotHistoryViewState, _ placement: SnapshotHistoryView.Placement) -> some View {
+        
         SnapshotHistoryView(snapshotHistoryViewState, placement) {
             pdfFile in
 
@@ -212,11 +239,14 @@ struct LibraryView:View {
     @ViewBuilder
     private var translationTaskView: some View {
         if let request = libraryViewState.translationRequest, request.text != nil {
+            
             Color.clear.frame(width: 0, height: 0).translationTask(request.configuration) {
                 session in
+                
                 await LibraryViewService.translate(libraryViewState, session, request)
             }
             .id(request.id)
+            
         }
     }
 
@@ -236,6 +266,7 @@ struct LibraryView:View {
     }
 
     private var availableTags: [PDFTag] {
+        
         let existingFileIDs = Set(existingPDFFiles.map(\.persistentModelID))
 
         return pdfTags.filter {
@@ -244,6 +275,7 @@ struct LibraryView:View {
             tag.pdfFiles.contains {
                 existingFileIDs.contains($0.persistentModelID)
             }
+            
         }
         .sorted {
             $0.name.localizedStandardCompare($1.name) == .orderedAscending
@@ -255,22 +287,29 @@ struct LibraryView:View {
     }
     
     private var displayedPDFFiles: [PDFFile] {
+        
         return existingPDFFiles.filter {
             pdfFile in
 
             let matchesSelectedTag = switch libraryViewState.selectedTag {
+                
             case .all:
                 true
+                
             case .untagged:
                 pdfFile.tags.isEmpty
+                
             case .tag(let name):
                 pdfFile.tags.contains {
                     $0.normalizedName == name
                 }
+                
             }
 
             return matchesSelectedTag && LibrarySearch.matches(pdfFile,libraryViewState.searchText,libraryViewState.selectedSearchMode, title: libraryViewState.fileURL(pdfFile).lastPathComponent)
+        
         }
+        
     }
 
     private var displayedPDFFileIDs: [PersistentIdentifier] {
@@ -278,27 +317,37 @@ struct LibraryView:View {
     }
 
     private var selectedPDFRow: PDFFile? {
+        
         guard let selectedID = libraryViewState.selectedPDFRowID else {
             return nil
         }
 
-        return displayedPDFFiles.first { $0.persistentModelID == selectedID }
+        return displayedPDFFiles.first {
+            $0.persistentModelID == selectedID
+        }
+        
     }
 
     private func tagSidebar() -> some View {
+        
         List(selection: $libraryViewState.selectedTag) {
             Section("Tags") {
+        
                 Label("All PDFs", systemImage: "square.stack")
                     .tag(LibraryViewState.TagSelection.all)
 
                 Label("Untagged", systemImage: "tag.slash")
                     .tag(LibraryViewState.TagSelection.untagged)
 
-                ForEach(availableTags) { tag in
+                ForEach(availableTags) {
+                    tag in
+                    
                     Label(tag.name, systemImage: "tag")
                         .tag(LibraryViewState.TagSelection.tag(tag.normalizedName))
                 }
+                
             }
+            
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
@@ -308,12 +357,15 @@ struct LibraryView:View {
 
     private func searchControlsView() -> some View {
         ViewThatFits(in: .horizontal) {
+            
             HStack(spacing: 8) {
+            
                 searchTextFieldView()
                     .frame(minWidth: 160, maxWidth: .infinity)
 
                 searchTextModeView()
                     .fixedSize(horizontal: true, vertical: false)
+            
             }
 
             VStack(alignment: .leading, spacing: 8) {
@@ -336,6 +388,7 @@ struct LibraryView:View {
         Picker("Search mode", selection: $libraryViewState.selectedSearchMode) {
             ForEach(LibrarySearchMode.allCases, id: \.self) {
                 searchMode in
+                
                 Text(searchMode.title)
                     .tag(searchMode)
             }
@@ -358,13 +411,20 @@ struct LibraryView:View {
         .contextMenu(forSelectionType: PersistentIdentifier.self) {
             selection in
 
-            if let id = selection.first, let pdfFile = files.first(where: { $0.persistentModelID == id }) {
+            if let id = selection.first, let pdfFile = files.first(where: {
+                $0.persistentModelID == id
+            }) {
+                
                 pdfRowMenu(pdfFile)
+                
             }
+            
         } primaryAction: {
             selection in
 
-            guard let id = selection.first, let pdfFile = files.first(where: { $0.persistentModelID == id }) else {
+            guard let id = selection.first, let pdfFile = files.first(where: {
+                $0.persistentModelID == id
+            }) else {
                 return
             }
 
@@ -393,6 +453,7 @@ struct LibraryView:View {
                 .buttonStyle(.plain)
                 .help("Clear selection")
                 .accessibilityLabel("Clear selection")
+                
             }
 
             if let addedAt = pdfFile.addedAt {
@@ -426,6 +487,7 @@ struct LibraryView:View {
 
     private func pdfRow(_ pdfFile: PDFFile) -> some View {
         VStack(alignment: .leading, spacing: 6) {
+            
             Text(libraryViewState.fileURL(pdfFile).lastPathComponent)
 
             if libraryViewState.downloadingPDFs.contains(pdfFile.persistentModelID) {
@@ -441,22 +503,24 @@ struct LibraryView:View {
             if pdfFile.tags.isEmpty == false {
                 HStack(spacing: 6) {
                     ForEach(rowTags(pdfFile)) {
-                        
                         tag in
                         
                         PDFTagBadge(tag.name)
                     }
 
                     if pdfFile.tags.count > rowTags(pdfFile).count {
+                        
                         Text("+\(pdfFile.tags.count - rowTags(pdfFile).count)")
                             .font(.caption)
                             .foregroundStyle(.secondary)
+                        
                     }
                 }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+            
             Button("Delete", role: .destructive) {
                 LibraryViewService.requestDeletion(libraryViewState, modelContext, pdfFile, librarySyncService)
             }
@@ -464,11 +528,13 @@ struct LibraryView:View {
             Button("Copy File Path") {
                 LibraryViewService.copyFilePath(libraryViewState, pdfFile)
             }
+            
         }
     }
 
     @ViewBuilder
     private func pdfRowMenu(_ pdfFile: PDFFile) -> some View {
+        
         Button("Open PDF") {
             LibraryViewService.openPDF(libraryViewState, modelContext, pdfFile, librarySyncService)
         }
@@ -483,7 +549,8 @@ struct LibraryView:View {
             openWindow(id: PDFPreviewView.windowID)
         }
         .disabled(requestPDFPreview == nil)
-
+        
+        // <Edit, Export, CopyFilePath, Delete Buttons>
         Button("Edit Tags…") {
             editTags(pdfFile)
         }
@@ -499,15 +566,18 @@ struct LibraryView:View {
         Button("Delete", role: .destructive) {
             LibraryViewService.requestDeletion(libraryViewState, modelContext, pdfFile, librarySyncService)
         }
+        // </Edit, Export, CopyFilePath, Delete Buttons>
     }
 
     func pdfView() -> some View{
         
         VStack(spacing: 8){
             if let selectedPDFFile = libraryViewState.selectedPDFFile{
+                
                 let snapshotHistoryViewState = SnapshotHistoryViewService.makeState(selectedPDFFile, existingPDFFiles)
 
                 HStack {
+                    // <Back, Translation Buttons>
                     Button("Back",action: {
                         LibraryViewService.closeDisplayedPDF(libraryViewState)
                     })
@@ -522,20 +592,26 @@ struct LibraryView:View {
                         }
                     }
                     .disabled(libraryViewState.isTranslating || libraryViewState.displayedPDFData == nil)
+                    // </Back, Translation Buttons>
                     
                     Text(selectedPDFFile.resolvedURL.lastPathComponent )
                         .lineLimit(1)
                     
                     Spacer()
                     
+                    // History
                     if snapshotHistoryViewState.hasHistory {
+                        
                         Button("History") {
                             libraryViewState.showSnapshotHistory = true
                         }
                         .popover(isPresented: $libraryViewState.showSnapshotHistory) {
                             snapshotHistoryView(snapshotHistoryViewState, .popover)
                         }
+                        
                     }
+                    
+                    // <Export, Edit Tags, Delete Buttons>
                     Button("Export PDF…") {
                         LibraryViewService.exportPDF(libraryViewState, selectedPDFFile)
                     }
@@ -547,15 +623,14 @@ struct LibraryView:View {
                     Button("Delete", role: .destructive,action: {
                         LibraryViewService.requestDeletion(libraryViewState, modelContext, selectedPDFFile, librarySyncService)
                     })
+                    // </Export, Edit Tags, Delete Buttons>
                     
-                    
-
-
                 }
                 .padding(.horizontal)
                 .padding(.top, 8)
                 
                 ZStack(alignment: .trailing) {
+                    
                     LibraryPDFView(selectedPDFFile.resolvedURL,libraryViewState)
 
                     TranslationResultView(
@@ -588,7 +663,9 @@ struct LibraryView:View {
 }
 
 private struct TranslationResultView: View {
+    
     let text: String
+    
     let close: () -> Void
 
     var body: some View {
@@ -647,15 +724,18 @@ private struct ReadOnlyTextView: NSViewRepresentable {
     }
 
     func updateNSView(_ scrollView: NSScrollView, context: Context) {
+        
         guard let textView = scrollView.documentView as? NSTextView, textView.string != text else {
             return
         }
 
         textView.string = text
     }
+    
 }
 
 private struct PDFTagBadge: View {
+    
     let name: String
 
     init(_ name: String) {

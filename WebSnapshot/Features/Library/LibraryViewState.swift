@@ -15,38 +15,59 @@ final class LibraryViewState:ObservableObject{
     
     struct FileSource: Equatable {
         let id: PersistentIdentifier
+        
         let url: URL
+        
         let bookmarkData: Data?
+        
         let syncRelativePath: String?
 
         init(_ pdfFile: PDFFile) {
             id = pdfFile.persistentModelID
+        
             url = pdfFile.url
+            
             bookmarkData = pdfFile.bookmarkData
+            
             syncRelativePath = pdfFile.syncRelativePath
         }
     }
 
     struct FileLocation: Equatable {
         let source: FileSource
+        
         let url: URL
+        
         let availability: FileIO.Availability
     }
     
     
     struct TranslationRequest: Identifiable {
         let id = UUID()
+        
         let pdfFileID: PersistentIdentifier
+        
         let url: URL
+        
         let pageIndex: Int
+        
         let data: Data?
+        
         let version: UUID
+        
         let configuration: TranslationSession.Configuration
+        
         var text: String?
     }
 
     
+    @Published private(set) var fileLocations: [PersistentIdentifier: FileLocation] = [:]
 
+    @Published private(set) var displayedPDFData: Data?
+
+    @Published private(set) var displayedPDFVersion = UUID()
+    
+    @Published private(set) var translationRequest: TranslationRequest?
     
     @Published var appError:AppError?
 
@@ -66,12 +87,6 @@ final class LibraryViewState:ObservableObject{
 
     @Published var downloadingPDFs: Set<PersistentIdentifier> = []
 
-    @Published private(set) var fileLocations: [PersistentIdentifier: FileLocation] = [:]
-
-    @Published private(set) var displayedPDFData: Data?
-
-    @Published private(set) var displayedPDFVersion = UUID()
-    
     @Published var tagEditorPDFFile: PDFFile?
     
     @Published  var translatedText = String()
@@ -79,8 +94,6 @@ final class LibraryViewState:ObservableObject{
     @Published  var isTranslating = false
     
     @Published  var isTranslationPresented = false
-    
-    @Published private(set) var translationRequest: TranslationRequest?
     
     @Published var showSnapshotHistory = false
 

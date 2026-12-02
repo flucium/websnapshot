@@ -5,6 +5,7 @@ import Translation
 
 @MainActor
 final class LibraryViewService {
+    
         static func importPDFs(_ libraryViewState: LibraryViewState, _ modelContext: ModelContext, _ librarySyncService: LibrarySyncService) {
 
         guard let sourceURLs = importPDFsPanel(), sourceURLs.isEmpty == false else {
@@ -18,6 +19,7 @@ final class LibraryViewService {
             let destinationDirectory: URL?
 
             switch StorageSettingsService.storage(settings) {
+                
             case .fixed:
                 destinationDirectory = try StorageSettingsService.fixedStorageURL(settings, librarySyncService)
 
@@ -36,6 +38,7 @@ final class LibraryViewService {
             }
 
             importPDFs(libraryViewState, modelContext, sourceURLs, destinationDirectory, librarySyncService)
+            
         } catch {
             handle(error, "PDFs Could Not Be Imported", "Import PDFs", libraryViewState)
         }
@@ -53,19 +56,26 @@ final class LibraryViewService {
 
         for sourceURL in sourceURLs {
             do {
+                
                 let destination = try LibraryService.importPDF(sourceURL, destinationDirectory, modelContext, librarySyncService)
+                
                 importedURLs.append(destination)
+                
             } catch {
+                
                 guard let appError = AppError.presentable(error) else {
                     continue
                 }
 
                 AppLogger.record(appError, "Import PDF", sourceURL)
+                
                 failures.append((sourceURL, appError))
+                
             }
         }
 
         if let destination = importedURLs.last {
+            
             let registeredPDF = try? modelContext.fetch(FetchDescriptor<PDFFile>()).first {
                 $0.url.standardizedFileURL == destination.standardizedFileURL
             }
@@ -130,7 +140,8 @@ final class LibraryViewService {
 
         let request = libraryViewState.beginTranslation(selectedPDFFile, targetLanguage)
 
-        libraryViewState.translationPreparationTask = Task { @MainActor in
+        libraryViewState.translationPreparationTask = Task {
+            @MainActor in
 
             do {
                 try Task.checkCancellation()
@@ -188,6 +199,7 @@ final class LibraryViewService {
     }
 
     static func requestDeletion(_ libraryViewState: LibraryViewState, _ modelContext: ModelContext, _ pdfFile: PDFFile, _ librarySyncService: LibrarySyncService) {
+        
         do {
             let settings = try LibrarySyncSettings.settings(modelContext)
 
@@ -198,12 +210,14 @@ final class LibraryViewService {
             } else {
                 deleteRequestedPDF(libraryViewState, modelContext, pdfFile, librarySyncService)
             }
+            
         } catch {
             handle(error, "PDF Could Not Be Deleted", "Load deletion settings", libraryViewState, pdfFile.resolvedURL)
         }
     }
 
     static func confirmDeletion(_ libraryViewState: LibraryViewState, _ modelContext: ModelContext, _ librarySyncService: LibrarySyncService) {
+        
         guard let pdfFile = libraryViewState.pendingDeletionPDFFile else {
             return
         }
@@ -216,6 +230,7 @@ final class LibraryViewService {
     }
 
     private static func deleteRequestedPDF(_ libraryViewState: LibraryViewState, _ modelContext: ModelContext, _ pdfFile: PDFFile, _ librarySyncService: LibrarySyncService) {
+        
         guard pdfFile.modelContext != nil, !pdfFile.isDeleted else {
             return
         }
@@ -228,6 +243,7 @@ final class LibraryViewService {
     }
 
     static func deletePDF(_ libraryViewState: LibraryViewState, _ modelContext: ModelContext, _ pdfFile: PDFFile, _ librarySyncService: LibrarySyncService) {
+        
         do {
             try LibraryService.delete(modelContext, pdfFile.url, pdfFile.resolvedURL, librarySyncService)
 
@@ -251,7 +267,8 @@ final class LibraryViewService {
 
         libraryViewState.appError = nil
 
-        Task { @MainActor in
+        Task {
+            @MainActor in
 
             await Task.yield()
 
@@ -309,6 +326,7 @@ final class LibraryViewService {
             }
 
             if let change, change.wasModified, FileIO.exists(change.url), let pdfFile = modelContext.model(for: change.fileID) as? PDFFile, pdfFile.modelContext != nil, !pdfFile.isDeleted {
+              
                 refreshDisplayedPDF(libraryViewState)
 
                 if let libraryContentService {
@@ -361,6 +379,7 @@ final class LibraryViewService {
 
     private static func refreshFileLocations(_ libraryViewState: LibraryViewState, _ pdfFiles: [PDFFile]) {
         let locations = Dictionary(pdfFiles.map {
+            
             pdfFile in
 
             (pdfFile.persistentModelID, LibraryViewState.FileLocation(source: LibraryViewState.FileSource(pdfFile), url: pdfFile.resolvedURL, availability: pdfFile.availability))
@@ -428,7 +447,6 @@ final class LibraryViewService {
         libraryViewState.cancelTranslation()
 
         Task {
-
             @MainActor in
 
             await Task.yield()
@@ -444,6 +462,7 @@ final class LibraryViewService {
     }
 
     static func synchronizeLibraryFilesAfterViewUpdate(_ libraryViewState: LibraryViewState, _ modelContext: ModelContext, _ libraryPDFFileMonitor: LibraryPDFFileMonitor,  _ librarySyncService: LibrarySyncService, _ libraryContentService: LibraryContentService? = nil) async {
+        
         do {
             try await Task.sleep(nanoseconds: 50_000_000)
         } catch {
@@ -474,6 +493,7 @@ final class LibraryViewService {
         }
 
         do {
+        
             let fingerprint = try PDFContentService.fingerprint(url)
 
             guard libraryViewState.displayedPDFURL != url || libraryViewState.displayedPDFFingerprint != fingerprint else {
@@ -488,6 +508,7 @@ final class LibraryViewService {
 
             libraryViewState.displayPDF(data, url, fingerprint)
         } catch {
+            
             if pdfFile.availability == .missing {
                 closeMissingPDF(libraryViewState)
             }
@@ -500,7 +521,9 @@ final class LibraryViewService {
 
     private static func closeMissingPDF(_ libraryViewState: LibraryViewState) {
         libraryViewState.cancelOpeningPDF()
+        
         libraryViewState.cancelTranslation()
+        
         libraryViewState.selectedPDFFile = nil
     }
 
