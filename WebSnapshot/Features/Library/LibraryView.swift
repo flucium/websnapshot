@@ -141,7 +141,13 @@ struct LibraryView:View {
     }
 
     private func libraryContentView() -> some View {
-        HSplitView {
+        let selectedPDF = selectedPDFRow
+        
+        let snapshotHistoryViewState = selectedPDF.map {
+            SnapshotHistoryViewService.makeState($0, existingPDFFiles)
+        }
+
+        return HSplitView {
             tagSidebar()
 
             VStack {
@@ -188,12 +194,12 @@ struct LibraryView:View {
                     // Export PDF file
                     Button("Export PDF…") {
                         
-                        if let selectedPDFRow {
-                            LibraryViewService.exportPDF(libraryViewState, selectedPDFRow)
+                        if let selectedPDF {
+                            LibraryViewService.exportPDF(libraryViewState, selectedPDF)
                         }
                         
                     }
-                    .disabled(selectedPDFRow == nil)
+                    .disabled(selectedPDF == nil)
 
                     Spacer()
                 }
@@ -201,11 +207,11 @@ struct LibraryView:View {
 
                 pdfListView()
 
-                if let selectedPDFRow {
+                if let selectedPDF, let snapshotHistoryViewState {
                     
                     Divider()
                     
-                    pdfMetadataView(selectedPDFRow)
+                    pdfMetadataView(selectedPDF, snapshotHistoryViewState)
                     
                 }
                 
@@ -213,17 +219,14 @@ struct LibraryView:View {
             .frame(minWidth: 300, maxWidth: .infinity, maxHeight: .infinity)
 
             if showLibraryHistory {
-                snapshotHistorySidebar(selectedPDFRow)
+                snapshotHistorySidebar(snapshotHistoryViewState)
             }
         }
     }
 
-    private func snapshotHistorySidebar(_ pdfFile: PDFFile?) -> some View {
+    private func snapshotHistorySidebar(_ snapshotHistoryViewState: SnapshotHistoryViewState?) -> some View {
         Group {
-            if let pdfFile {
-                
-                let snapshotHistoryViewState = SnapshotHistoryViewService.makeState(pdfFile, existingPDFFiles)
-
+            if let snapshotHistoryViewState {
                 snapshotHistoryView(snapshotHistoryViewState, .sidebar)
                 
             } else {
@@ -449,11 +452,13 @@ struct LibraryView:View {
         }
     }
 
-    private func pdfMetadataView(_ pdfFile: PDFFile) -> some View {
+    // Details
+    private func pdfMetadataView(_ pdfFile: PDFFile, _ snapshotHistoryViewState: SnapshotHistoryViewState) -> some View {
         let path = libraryViewState.fileURL(pdfFile).path
 
         return VStack(alignment: .leading, spacing: 10) {
             HStack {
+                // Details
                 Text("Details")
                     .font(.headline)
 
@@ -470,6 +475,14 @@ struct LibraryView:View {
                 
             }
 
+            // Version
+            if let version = snapshotHistoryViewState.versions.first(where: snapshotHistoryViewState.isSelected) {
+                Text("Version 0.0.\(version.number)")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+
+            // Date Added
             if let addedAt = pdfFile.addedAt {
                 VStack(alignment: .leading, spacing: 3) {
                     Text("Date Added")
@@ -481,6 +494,7 @@ struct LibraryView:View {
                 }
             }
 
+            // File Path
             VStack(alignment: .leading, spacing: 3) {
                 Text("File Path")
                     .font(.caption)
@@ -492,6 +506,22 @@ struct LibraryView:View {
                     .lineLimit(3)
                     .truncationMode(.middle)
                     .help(path)
+            }
+            
+            // Original URL
+            if let sourceURL = pdfFile.sourceURL?.absoluteString {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Original URL")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+
+                    Text(sourceURL)
+                        .font(.subheadline)
+                        .textSelection(.enabled)
+                        .lineLimit(3)
+                        .truncationMode(.middle)
+                        .help(sourceURL)
+                }
             }
         }
         .padding(12)
