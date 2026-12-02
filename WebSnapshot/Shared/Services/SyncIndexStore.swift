@@ -785,6 +785,7 @@ nonisolated struct SyncFileStore: Sendable {
         
         NSFileCoordinator().coordinate(writingItemAt: url, options: .forMerging, error: &coordinationError) {
             coordinatedURL in
+            
             result = Result {
                 try body(coordinatedURL)
             }
