@@ -4,8 +4,7 @@ import UniformTypeIdentifiers
 
 @MainActor
 func directoryPanel(_ directoryURL: URL?, _ title: String = "Choose Storage Folder", _ prompt: String = "Choose")
-    -> URL?
-{
+    -> URL?{
 
     let panel = NSOpenPanel()
 
