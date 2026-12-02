@@ -172,10 +172,12 @@ struct LibraryView:View {
                 }
 
                 HStack {
+                    // Import PDF files
                     Button("Import PDFs…") {
                         LibraryViewService.importPDFs(libraryViewState, modelContext, librarySyncService)
                     }
 
+                    // Export PDF file
                     Button("Export PDF…") {
                         
                         if let selectedPDFRow {
