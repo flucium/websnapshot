@@ -13,6 +13,25 @@ final class LibraryViewState:ObservableObject{
     }
     
     
+    enum AlertContent: Identifiable {
+        case error(AppError)
+        case importSummary(title: String, message: String, id: UUID = UUID())
+
+        var id: UUID {
+            
+            switch self {
+            
+            case .error(let error):
+                error.id
+            
+            case .importSummary(_, _, let id):
+                id
+            }
+        
+        }
+        
+    }
+
     struct FileSource: Equatable {
         let id: PersistentIdentifier
         
@@ -69,7 +88,7 @@ final class LibraryViewState:ObservableObject{
     
     @Published private(set) var translationRequest: TranslationRequest?
     
-    @Published var appError:AppError?
+    @Published var alertContent: AlertContent?
 
     @Published var errorTitle = "Library Operation Could Not Be Completed"
 
@@ -115,6 +134,24 @@ final class LibraryViewState:ObservableObject{
         didSet {
             if oldValue != currentPageIndex, isTranslating || isTranslationPresented {
                 cancelTranslation()
+            }
+        }
+    }
+    
+    var appError: AppError? {
+        get {
+            guard case .error(let error)? = alertContent else {
+                return nil
+            }
+
+            return error
+        }
+        
+        set {
+            if let newValue {
+                alertContent = .error(newValue)
+            } else if appError != nil {
+                alertContent = nil
             }
         }
     }
