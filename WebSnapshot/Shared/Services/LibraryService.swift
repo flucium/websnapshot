@@ -163,7 +163,9 @@ enum LibraryService {
         } else {
             for pdfFile in pdfFiles where pdfFile.modelContext != nil && !pdfFile.isDeleted {
                 if pdfFile.availability == .missing {
+                    
                     try removePDFRecords(context, pdfFile.url, librarySyncService)
+                    
                 } else {
                     try delete(context, pdfFile.url, pdfFile.resolveURL(), librarySyncService, removeFile)
                 }
@@ -244,6 +246,7 @@ enum LibraryService {
     }
 
     private static func saveSyncedPDF(_ data: Data, _ fileName: String, _ context: ModelContext, sourceURL: URL? = nil) throws -> URL {
+        
         guard let setting = try LibrarySyncSettings.settings(context), setting.syncEnabled else {
             throw AppError.error("Sync is not enabled.")
         }
@@ -260,11 +263,13 @@ enum LibraryService {
     }
 
     private static func registerSyncedPDF(_ url: URL, _ context: ModelContext, id: UUID? = nil, hash: String? = nil, sourceURL: URL? = nil) throws {
+        
         guard let setting = try LibrarySyncSettings.settings(context), setting.syncEnabled else {
             return
         }
 
         let root = try LibrarySyncSettings.folderURL(setting)
+        
         let accessing = root.startAccessingSecurityScopedResource()
 
         defer {
@@ -280,9 +285,11 @@ enum LibraryService {
     }
 
     private static func removeSyncedPDFRecords(_ context: ModelContext, _ url: URL, _ librarySyncService: LibrarySyncService, _ removeFile: ((URL) throws -> Void)?) throws {
+        
         let pdfs = try PDFFileService.entries(context, matching: url).filter {
             $0.libraryID != nil
         }
+        
         try removeSyncedPDFRecords(context, pdfs, librarySyncService, removeFile)
     }
 
@@ -293,7 +300,9 @@ enum LibraryService {
         }
 
         let root = try LibrarySyncSettings.folderURL(setting)
+        
         let files = SyncFileStore(root: root)
+        
         var paths = Set(try setting.pendingSyncDeletions.map {
             try JSONDecoder().decode([String].self, from: $0)
         } ?? [])
@@ -332,6 +341,7 @@ enum LibraryService {
     }
 
     static func retrySyncedFileDeletions(_ context: ModelContext, _ storageSettings: StorageSettings, _ root: URL, _ removeFile: ((URL) throws -> Void)? = nil) throws {
+        
         guard let data = storageSettings.pendingSyncDeletions else {
             return
         }
@@ -357,16 +367,25 @@ enum LibraryService {
 
             for path in paths {
                 do {
+                    
                     for url in try files.deletionURLs(path) where !removed.contains(url) {
+                    
                         if let removeFile {
+                            
                             try removeFile(url)
+                            
                         } else if try SyncFileStore.isPresent(url) {
+                        
                             if storageSettings.moveDeletedFilesToTrash {
+                            
                                 try SyncFileStore.coordinatedWrite(url) {
+                                
                                     if FileIO.exists($0) {
                                         try FileIO.moveToTrash($0)
                                     }
+                                    
                                 }
+                                
                             } else {
                                 try SyncFileStore.remove(url)
                             }
@@ -382,7 +401,9 @@ enum LibraryService {
         }
 
         if remaining != paths {
+            
             storageSettings.pendingSyncDeletions = remaining.isEmpty ? nil : try JSONEncoder().encode(remaining)
+            
             try context.save()
         }
 
@@ -414,18 +435,20 @@ enum LibraryService {
 @MainActor
 enum LibrarySyncRepository {
     static func syncedPDFs(_ context: ModelContext) throws -> [SyncLocalPDF] {
+        
         try context.fetch(FetchDescriptor<PDFFile>()).compactMap {
             pdfFile in
+            
             guard let id = pdfFile.libraryID, let path = pdfFile.syncRelativePath else {
                 return nil
             }
 
-            return SyncLocalPDF(id: id, url: (try? pdfFile.resolveURL()) ?? pdfFile.url, addedAt: pdfFile.addedAt,
-                                tagNames: [], sharedHash: pdfFile.syncContentHash, relativePath: path)
+            return SyncLocalPDF(id: id, url: (try? pdfFile.resolveURL()) ?? pdfFile.url, addedAt: pdfFile.addedAt, tagNames: [], sharedHash: pdfFile.syncContentHash, relativePath: path)
         }
     }
 
     static func updateLocation(_ pdfFile: PDFFile, _ url: URL, _ path: String, _ hash: String, _ storageSettings: StorageSettings) throws {
+        
         guard let id = pdfFile.libraryID else {
             throw SyncStoreError.invalidIndex
         }
@@ -455,7 +478,9 @@ enum LibrarySyncRepository {
             pdfFile in
             
             SyncLocalPDF(id: pdfFile.libraryID!, url: try pdfFile.resolveURL(), addedAt: pdfFile.addedAt, tagNames: PDFTagService.tagNames(pdfFile.tags), sharedHash: pdfFile.syncBaselineContentHash, baselineTags: try pdfFile.syncBaselineTags.map {
+                
                 try JSONDecoder().decode([String].self, from: $0)
+                
             })
             
         }
@@ -519,6 +544,7 @@ enum LibrarySyncRepository {
 
     static func remove(_ pdfFiles: [PDFFile], _ context: ModelContext, _ storageSettings: StorageSettings) throws {
         for pdfFile in pdfFiles {
+            
             guard let id = pdfFile.libraryID else {
                 continue
             }
@@ -634,6 +660,7 @@ enum LibrarySyncRepository {
     }
 
     static func applyRefresh(_ syncIndex: SyncIndex, _ context: ModelContext, _ root: URL, _ storageSettings: StorageSettings, _ sentData: Data?) throws {
+        
         let merged = syncIndex.merging(try pendingChanges(storageSettings))
 
         try apply(merged, context, root)
