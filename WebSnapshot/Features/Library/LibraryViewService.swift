@@ -270,83 +270,83 @@ final class LibraryViewService {
 
     static func requestDeletion(_ libraryViewState: LibraryViewState, _ modelContext: ModelContext, _ pdfFile: PDFFile, _ librarySyncService: LibrarySyncService) {
         
+        guard pdfFile.modelContext === modelContext, !pdfFile.isDeleted else {
+            return
+        }
+
         do {
             let settings = try LibrarySyncSettings.settings(modelContext)
 
+            let pdfFiles = try modelContext.fetch(FetchDescriptor<PDFFile>()).filter {
+                !$0.isDeleted
+            }
+
+            let versions = SnapshotHistoryService.versions(pdfFile, pdfFiles).map(\.pdfFile)
+
             if settings?.confirmBeforeDeleting ?? true {
-                libraryViewState.pendingDeletionPDFFile = pdfFile
+                libraryViewState.pendingDeletionPDFFiles = versions
 
                 libraryViewState.showDeleteConfirmation = true
             } else {
-                deleteRequestedPDF(libraryViewState, modelContext, pdfFile, librarySyncService)
+                deleteRequestedPDFs(libraryViewState, modelContext, versions, librarySyncService)
             }
             
         } catch {
-            handle(error, "PDF Could Not Be Deleted", "Load deletion settings", libraryViewState, pdfFile.resolvedURL)
+            handle(error, "PDF Could Not Be Deleted", "Prepare PDF deletion", libraryViewState, pdfFile.resolvedURL)
         }
     }
 
     static func confirmDeletion(_ libraryViewState: LibraryViewState, _ modelContext: ModelContext, _ librarySyncService: LibrarySyncService) {
         
-        guard let pdfFile = libraryViewState.pendingDeletionPDFFile else {
-            return
-        }
+        let pdfFiles = libraryViewState.pendingDeletionPDFFiles
 
-        libraryViewState.pendingDeletionPDFFile = nil
+        libraryViewState.pendingDeletionPDFFiles = []
 
         libraryViewState.showDeleteConfirmation = false
 
-        deleteRequestedPDF(libraryViewState, modelContext, pdfFile, librarySyncService)
+        deleteRequestedPDFs(libraryViewState, modelContext, pdfFiles, librarySyncService)
     }
 
-    private static func deleteRequestedPDF(_ libraryViewState: LibraryViewState, _ modelContext: ModelContext, _ pdfFile: PDFFile, _ librarySyncService: LibrarySyncService) {
-        
-        guard pdfFile.modelContext != nil, !pdfFile.isDeleted else {
+    private static func deleteRequestedPDFs(_ libraryViewState: LibraryViewState, _ modelContext: ModelContext, _ pdfFiles: [PDFFile], _ librarySyncService: LibrarySyncService) {
+
+        guard let pdfFile = pdfFiles.first(where: {
+            $0.modelContext === modelContext && !$0.isDeleted
+        }) else {
+            
             return
         }
 
-        if libraryViewState.selectedPDFFile?.persistentModelID == pdfFile.persistentModelID {
-            deleteDisplayedPDF(libraryViewState, modelContext, pdfFile, librarySyncService)
-        } else {
-            deletePDF(libraryViewState, modelContext, pdfFile, librarySyncService)
-        }
-    }
+        let url = pdfFile.resolvedURL
 
-    static func deletePDF(_ libraryViewState: LibraryViewState, _ modelContext: ModelContext, _ pdfFile: PDFFile, _ librarySyncService: LibrarySyncService) {
-        
-        do {
-            try LibraryService.delete(modelContext, pdfFile.url, pdfFile.resolvedURL, librarySyncService)
+        if let selectedID = libraryViewState.selectedPDFFile?.persistentModelID, pdfFiles.contains(where: {
+            $0.persistentModelID == selectedID }) {
+            
+            libraryViewState.cancelTranslation()
 
             libraryViewState.selectedPDFFile = nil
 
             libraryViewState.appError = nil
-        } catch {
-            handle(error, "PDF Could Not Be Deleted", "Delete PDF", libraryViewState, pdfFile.resolvedURL)
+
+            Task {
+                @MainActor in
+
+                await Task.yield()
+
+                deletePDFs(libraryViewState, modelContext, pdfFiles, librarySyncService, url)
+            }
+        } else {
+            deletePDFs(libraryViewState, modelContext, pdfFiles, librarySyncService, url)
         }
     }
 
-    static func deleteDisplayedPDF(_ libraryViewState: LibraryViewState, _ modelContext: ModelContext, _ pdfFile: PDFFile, _ librarySyncService: LibrarySyncService) {
+    private static func deletePDFs(_ libraryViewState: LibraryViewState, _ modelContext: ModelContext, _ pdfFiles: [PDFFile], _ librarySyncService: LibrarySyncService, _ url: URL) {
+        
+        do {
+            try LibraryService.deleteVersions(modelContext, pdfFiles, librarySyncService)
 
-        let url = pdfFile.url
-
-        let resolvedURL = pdfFile.resolvedURL
-
-        libraryViewState.cancelTranslation()
-
-        libraryViewState.selectedPDFFile = nil
-
-        libraryViewState.appError = nil
-
-        Task {
-            @MainActor in
-
-            await Task.yield()
-
-            do {
-                try LibraryService.delete(modelContext, url, resolvedURL, librarySyncService)
-            } catch {
-                handle(error, "PDF Could Not Be Deleted", "Delete PDF", libraryViewState, resolvedURL)
-            }
+            libraryViewState.appError = nil
+        } catch {
+            handle(error, "PDF Could Not Be Deleted", "Delete PDF", libraryViewState, url)
         }
     }
 
