@@ -11,7 +11,7 @@ struct SnapshotHistoryView: View {
 
     private let placement: Placement
 
-    private let open: (PDFFile) -> Void
+    private let select: (PDFFile) -> Void
     
     // <View: operation, layer>
     private let rowHeight: CGFloat = 50
@@ -19,12 +19,12 @@ struct SnapshotHistoryView: View {
     private let visibleVersionCount = 6
     // </View: operation, layer>
     
-    init(_ snapshotHistoryViewState: SnapshotHistoryViewState, _ placement: Placement, open: @escaping (PDFFile) -> Void) {
+    init(_ snapshotHistoryViewState: SnapshotHistoryViewState, _ placement: Placement, select: @escaping (PDFFile) -> Void) {
         self.snapshotHistoryViewState = snapshotHistoryViewState
 
         self.placement = placement
 
-        self.open = open
+        self.select = select
     }
 
     var body: some View {
@@ -34,11 +34,13 @@ struct SnapshotHistoryView: View {
 
             ScrollViewReader { proxy in
                 ScrollView {
+                    
                     LazyVStack(spacing: 0) {
                         ForEach(snapshotHistoryViewState.versions, id: \.pdfFile.persistentModelID) { version in
                             versionRow(version)
                         }
                     }
+                    
                 }
                 .frame(height: placement == .popover ? CGFloat(min(snapshotHistoryViewState.versions.count, visibleVersionCount)) * rowHeight : nil)
                 .task(id: snapshotHistoryViewState.selectedID) {
@@ -56,10 +58,11 @@ struct SnapshotHistoryView: View {
         let isSelected = snapshotHistoryViewState.isSelected(version)
 
         return Button {
-            open(version.pdfFile)
+            select(version.pdfFile)
         } label: {
             HStack(spacing: 10) {
                 ZStack {
+                    
                     VStack(spacing: 0) {
                         Rectangle()
                             .fill(Color.secondary.opacity(version.isLatest ? 0 : 0.35))
@@ -72,6 +75,7 @@ struct SnapshotHistoryView: View {
                     Circle()
                         .fill(version.isLatest ? Color.green : Color.secondary)
                         .frame(width: 9, height: 9)
+                    
                 }
                 .accessibilityHidden(true)
 
@@ -82,7 +86,7 @@ struct SnapshotHistoryView: View {
                     }
 
                     HStack(spacing: 5) {
-                        Text("Version \(version.number)")
+                        Text(version.label)
 
                         if version.isLatest {
                             Text("· Latest")
