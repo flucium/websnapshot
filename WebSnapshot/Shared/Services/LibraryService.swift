@@ -7,21 +7,26 @@ enum LibraryService {
     static func savePDF(_ data: Data, _ fileName: String, _ context: ModelContext, _ storageSettings: [StorageSettings], _ librarySyncService:LibrarySyncService, sourceURL: URL? = nil, chooseDestination: ((String) -> URL?)? = nil) throws -> URL? {
         
         try librarySyncService.requireReady()
+
+        let displayFileName = sourceURL == nil ? nil : fileName
         
         if LibrarySyncService.isEnabled(context) {
-            return try saveSyncedPDF(data, fileName, context, sourceURL: sourceURL)
+            return try saveSyncedPDF(data, fileName, context, sourceURL: sourceURL, displayFileName: displayFileName)
         }
 
         switch StorageSettingsService.storage(storageSettings) {
+        
         case .flexibility:
             guard let destination = chooseDestination?(fileName) else {
                 return nil
             }
             
             try refreshLocations(context,  librarySyncService)
+
+            let selectedFileName = sourceURL == nil ? nil : destination.lastPathComponent
             
             try PDFFileStore.write(data, to: destination) {
-                try registerPDF(context, $0, librarySyncService, sourceURL: sourceURL)
+                try registerPDF(context, $0, librarySyncService, sourceURL: sourceURL, displayFileName: selectedFileName)
             }
             
             return destination
@@ -42,21 +47,23 @@ enum LibraryService {
             try refreshLocations(context, librarySyncService)
             
             return try PDFFileStore.save(data, fileName, in: directory) {
-                try registerPDF(context, $0, librarySyncService, sourceURL: sourceURL)
+                try registerPDF(context, $0, librarySyncService, sourceURL: sourceURL, displayFileName: displayFileName)
             }
+            
         }
+        
     }
 
-    static func registerPDF(_ context: ModelContext, _ url: URL, _ librarySyncService: LibrarySyncService, sourceURL: URL? = nil) throws {
-        try librarySyncService.requireReady()
+    static func registerPDF(_ context: ModelContext, _ url: URL, _ librarySyncService: LibrarySyncService, sourceURL: URL? = nil, displayFileName: String? = nil) throws {
         
+        try librarySyncService.requireReady()
         
         try update(context, "The PDF could not be added to the library.") {
             
             if LibrarySyncService.isEnabled(context) {
-                try registerSyncedPDF(url, context, sourceURL: sourceURL)
+                try registerSyncedPDF(url, context, sourceURL: sourceURL, displayFileName: displayFileName)
             } else {
-                try PDFFileService.register(context, url, sourceURL)
+                try PDFFileService.register(context, url, sourceURL, displayFileName)
             }
             
             return true
@@ -245,24 +252,27 @@ enum LibraryService {
         }
     }
 
-    private static func saveSyncedPDF(_ data: Data, _ fileName: String, _ context: ModelContext, sourceURL: URL? = nil) throws -> URL {
+    private static func saveSyncedPDF(_ data: Data, _ fileName: String, _ context: ModelContext, sourceURL: URL? = nil, displayFileName: String? = nil) throws -> URL {
         
         guard let setting = try LibrarySyncSettings.settings(context), setting.syncEnabled else {
             throw AppError.error("Sync is not enabled.")
         }
 
         let root = try LibrarySyncSettings.folderURL(setting)
+        
         let id = UUID()
 
         return try SyncFileStore(root: root).write(data, fileName, id) { url, hash in
             try update(context, "The PDF could not be added to the library.") {
-                try registerSyncedPDF(url, context, id: id, hash: hash, sourceURL: sourceURL)
+                
+                try registerSyncedPDF(url, context, id: id, hash: hash, sourceURL: sourceURL, displayFileName: displayFileName)
+                
                 return true
             }
         }
     }
 
-    private static func registerSyncedPDF(_ url: URL, _ context: ModelContext, id: UUID? = nil, hash: String? = nil, sourceURL: URL? = nil) throws {
+    private static func registerSyncedPDF(_ url: URL, _ context: ModelContext, id: UUID? = nil, hash: String? = nil, sourceURL: URL? = nil, displayFileName: String? = nil) throws {
         
         guard let setting = try LibrarySyncSettings.settings(context), setting.syncEnabled else {
             return
@@ -279,9 +289,10 @@ enum LibraryService {
         }
 
         let path = try SyncFileStore(root: root).relativePath(url)
+        
         let contentHash = try hash ?? SyncFileStore.contentHash(url)
 
-        try LibrarySyncRepository.registerPDF(url, context, setting, path, contentHash, id, sourceURL)
+        try LibrarySyncRepository.registerPDF(url, context, setting, path, contentHash, id, sourceURL, displayFileName)
     }
 
     private static func removeSyncedPDFRecords(_ context: ModelContext, _ url: URL, _ librarySyncService: LibrarySyncService, _ removeFile: ((URL) throws -> Void)?) throws {
@@ -486,7 +497,7 @@ enum LibrarySyncRepository {
         }
     }
 
-    static func registerPDF(_ url: URL, _ context: ModelContext, _ storageSettings: StorageSettings, _ path: String, _ hash: String, _ id: UUID? = nil, _ sourceURL: URL? = nil) throws {
+    static func registerPDF(_ url: URL, _ context: ModelContext, _ storageSettings: StorageSettings, _ path: String, _ hash: String, _ id: UUID? = nil, _ sourceURL: URL? = nil, _ displayFileName: String? = nil) throws {
         
         let entries = try context.fetch( FetchDescriptor<PDFFile>() )
         
@@ -505,6 +516,8 @@ enum LibrarySyncRepository {
 
         if let sourceURL {
             pdfFile.sourceURL = sourceURL
+            
+            pdfFile.displayFileName = displayFileName
         }
         
         pdfFile.url = url
