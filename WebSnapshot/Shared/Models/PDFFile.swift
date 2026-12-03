@@ -6,6 +6,8 @@ final class PDFFile {
     var url: URL
 
     var sourceURL: URL? = nil
+
+    var displayFileName: String? = nil
     
     var bookmarkData: Data?
     
