@@ -257,7 +257,7 @@ final class LibraryDeletionTests: XCTestCase {
         LibraryViewService.requestDeletion(state, context, pdf, sync)
 
         XCTAssertTrue(state.showDeleteConfirmation)
-        XCTAssertEqual(state.pendingDeletionPDFFile?.persistentModelID, pdf.persistentModelID)
+        XCTAssertEqual(state.pendingDeletionPDFFiles.map(\.persistentModelID), [pdf.persistentModelID])
         XCTAssertEqual(state.selectedPDFFile?.persistentModelID, pdf.persistentModelID)
         XCTAssertEqual(state.currentPageIndex, 3)
         XCTAssertEqual(try ModelContext(container).fetchCount(FetchDescriptor<PDFFile>()), 1)
@@ -282,11 +282,44 @@ final class LibraryDeletionTests: XCTestCase {
         LibraryViewService.confirmDeletion(state, context, sync)
 
         XCTAssertFalse(state.showDeleteConfirmation)
-        XCTAssertNil(state.pendingDeletionPDFFile)
+        XCTAssertTrue(state.pendingDeletionPDFFiles.isEmpty)
         XCTAssertNil(state.appError)
         XCTAssertFalse(FileManager.default.fileExists(atPath: urls[0].path))
         XCTAssertEqual(try Data(contentsOf: urls[1]), Data("fixture".utf8))
         XCTAssertEqual(try ModelContext(container).fetchCount(FetchDescriptor<PDFFile>()), 1)
+    }
+
+    func testConfirmingDeletionRemovesAllVersionsOfTheRequestedPage() throws {
+        let directory = FileManager.default.temporaryDirectory
+        let sourceURL = try XCTUnwrap(URL(string: "https://example.com/article"))
+        let otherURL = try XCTUnwrap(URL(string: "https://example.com/other"))
+        let older = PDFFile(directory.appendingPathComponent("\(UUID()).pdf"), nil, Date(timeIntervalSince1970: 1), sourceURL)
+        let latest = PDFFile(directory.appendingPathComponent("\(UUID()).pdf"), nil, Date(timeIntervalSince1970: 2), sourceURL)
+        let other = PDFFile(directory.appendingPathComponent("\(UUID()).pdf"), nil, nil, otherURL)
+        let imported = PDFFile(directory.appendingPathComponent("\(UUID()).pdf"))
+        let container = try makeContainer()
+        let context = container.mainContext
+
+        for pdfFile in [older, latest, other, imported] {
+            context.insert(pdfFile)
+        }
+        try context.save()
+
+        let state = LibraryViewState()
+        let survivingIDs = Set([other.persistentModelID, imported.persistentModelID])
+        LibraryViewService.requestDeletion(state, context, older, sync)
+
+        XCTAssertTrue(state.showDeleteConfirmation)
+        XCTAssertEqual(state.pendingDeletionPDFFiles.map(\.persistentModelID), [latest.persistentModelID, older.persistentModelID])
+        XCTAssertEqual(try context.fetchCount(FetchDescriptor<PDFFile>()), 4)
+
+        LibraryViewService.confirmDeletion(state, context, sync)
+
+        XCTAssertFalse(state.showDeleteConfirmation)
+        XCTAssertTrue(state.pendingDeletionPDFFiles.isEmpty)
+        XCTAssertNil(state.appError)
+        let remaining = try ModelContext(container).fetch(FetchDescriptor<PDFFile>())
+        XCTAssertEqual(Set(remaining.map(\.persistentModelID)), survivingIDs)
     }
 
     func testDisablingConfirmationDeletesWithoutPresentingDialog() throws {
@@ -305,7 +338,7 @@ final class LibraryDeletionTests: XCTestCase {
         LibraryViewService.requestDeletion(state, context, pdf, sync)
 
         XCTAssertFalse(state.showDeleteConfirmation)
-        XCTAssertNil(state.pendingDeletionPDFFile)
+        XCTAssertTrue(state.pendingDeletionPDFFiles.isEmpty)
         XCTAssertNil(state.appError)
         XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
         try assertEmpty(container)
