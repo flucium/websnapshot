@@ -160,7 +160,42 @@ enum LibraryService {
         }
     }
 
+    static func deleteVersions(_ context: ModelContext, _ pdfFiles: [PDFFile], _ librarySyncService: LibrarySyncService) throws {
+        try librarySyncService.requireReady()
+
+        if LibrarySyncService.isEnabled(context) {
+            
+            let registeredPDFs = pdfFiles.filter {
+                $0.modelContext === context && !$0.isDeleted
+            }
+
+            guard !registeredPDFs.isEmpty else {
+                return
+            }
+
+            try removeSyncedPDFRecords(context, registeredPDFs, librarySyncService, nil)
+            return
+        }
+
+        var firstError: Error?
+
+        for pdfFile in pdfFiles where pdfFile.modelContext === context && !pdfFile.isDeleted {
+            
+            do {
+                try deleteLocalPDF(context, pdfFile, librarySyncService, nil)
+            } catch {
+                firstError = firstError ?? error
+            }
+            
+        }
+
+        if let firstError {
+            throw firstError
+        }
+    }
+
     static func deleteAll(_ context: ModelContext, _ librarySyncService: LibrarySyncService, _ removeFile: ((URL) throws -> Void)? = nil) throws {
+        
         try librarySyncService.requireReady()
 
         let pdfFiles = try context.fetch(FetchDescriptor<PDFFile>())
@@ -169,13 +204,7 @@ enum LibraryService {
             try removeSyncedPDFRecords(context, pdfFiles, librarySyncService, removeFile)
         } else {
             for pdfFile in pdfFiles where pdfFile.modelContext != nil && !pdfFile.isDeleted {
-                if pdfFile.availability == .missing {
-                    
-                    try removePDFRecords(context, pdfFile.url, librarySyncService)
-                    
-                } else {
-                    try delete(context, pdfFile.url, pdfFile.resolveURL(), librarySyncService, removeFile)
-                }
+                try deleteLocalPDF(context, pdfFile, librarySyncService, removeFile)
             }
         }
 
@@ -187,6 +216,16 @@ enum LibraryService {
             }
             return !tags.isEmpty
         }
+    }
+
+    private static func deleteLocalPDF(_ context: ModelContext, _ pdfFile: PDFFile, _ librarySyncService: LibrarySyncService, _ removeFile: ((URL) throws -> Void)?) throws {
+        
+        if pdfFile.availability == .missing {
+            try removePDFRecords(context, pdfFile.url, librarySyncService)
+        } else {
+            try delete(context, pdfFile.url, pdfFile.resolveURL(), librarySyncService, removeFile)
+        }
+        
     }
 
     static func removePDFRecords(_ context: ModelContext, _ url: URL, _ librarySyncService: LibrarySyncService, _ removeFile: ((URL) throws -> Void)? = nil) throws {
