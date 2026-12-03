@@ -88,6 +88,8 @@ final class LibraryViewState:ObservableObject{
     
     @Published private(set) var translationRequest: TranslationRequest?
     
+    @Published private(set) var selectedSnapshotVersionID: PersistentIdentifier?
+    
     @Published var alertContent: AlertContent?
 
     @Published var errorTitle = "Library Operation Could Not Be Completed"
@@ -101,8 +103,6 @@ final class LibraryViewState:ObservableObject{
     @Published var selectedSearchMode: LibrarySearchMode = .all
 
     @Published var selectedTag: TagSelection = .all
-
-    @Published var selectedPDFRowID: PersistentIdentifier?
 
     @Published var downloadingPDFs: Set<PersistentIdentifier> = []
 
@@ -134,6 +134,14 @@ final class LibraryViewState:ObservableObject{
         didSet {
             if oldValue != currentPageIndex, isTranslating || isTranslationPresented {
                 cancelTranslation()
+            }
+        }
+    }
+    
+    @Published var selectedPDFRowID: PersistentIdentifier? {
+        didSet {
+            if oldValue != selectedPDFRowID, selectedSnapshotVersionID != nil {
+                selectedSnapshotVersionID = nil
             }
         }
     }
@@ -239,6 +247,14 @@ final class LibraryViewState:ObservableObject{
         isTranslationPresented = false
         
         translatedText = String()
+    }
+
+    func selectSnapshotVersion(_ pdfFile: PDFFile) {
+        cancelOpeningPDF()
+
+        selectedPDFRowID = pdfFile.persistentModelID
+
+        selectedSnapshotVersionID = pdfFile.persistentModelID
     }
 
     func beginOpeningPDF() -> UUID {
