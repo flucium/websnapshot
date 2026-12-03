@@ -35,10 +35,25 @@ struct LibraryView:View {
         libraryContentService.state
     }
 
+    
+    private struct PDFRow: Identifiable {
+        let pdfFile: PDFFile
+        
+        let title: String
+
+        var id: SnapshotHistoryService.GroupID {
+            SnapshotHistoryService.GroupID(pdfFile)
+        }
+    }
+
     var body: some View {
-        Group {
+        let existingFiles = existingPDFFiles
+        
+        let rows = displayedPDFRows(existingFiles)
+
+        return Group {
             if libraryViewState.selectedPDFFile == nil {
-                libraryContentView()
+                libraryContentView(existingFiles, rows)
             } else {
                 pdfView()
             }
@@ -56,13 +71,14 @@ struct LibraryView:View {
             if case .tag(let selectedName) = libraryViewState.selectedTag, names.contains(selectedName) == false {
                 libraryViewState.selectedTag = .all
             }
-        }
-        .onChange(of: displayedPDFFileIDs) {
-            _, ids in
             
-            if let selectedID = libraryViewState.selectedPDFRowID, ids.contains(selectedID) == false {
+        }
+        .onChange(of: rows.map { $0.pdfFile.persistentModelID }) {
+            
+            if libraryViewState.selectedPDFRowID != nil, selectedPDFRow(existingFiles, rows) == nil {
                 libraryViewState.selectedPDFRowID = nil
             }
+            
         }
         .task(id: monitoredPDFFiles) {
             while Task.isCancelled == false {
@@ -140,11 +156,14 @@ struct LibraryView:View {
         }
     }
 
-    private func libraryContentView() -> some View {
-        let selectedPDF = selectedPDFRow
+    private func libraryContentView(_ pdfFiles: [PDFFile], _ rows: [PDFRow]) -> some View {
+        
+        let selectedPDF = selectedPDFRow(pdfFiles, rows)?.pdfFile
         
         let snapshotHistoryViewState = selectedPDF.map {
-            SnapshotHistoryViewService.makeState($0, existingPDFFiles)
+            
+            SnapshotHistoryViewService.makeState($0, pdfFiles)
+            
         }
 
         return HSplitView {
@@ -205,7 +224,7 @@ struct LibraryView:View {
                 }
                 .padding(.horizontal)
 
-                pdfListView()
+                pdfListView(pdfFiles, rows)
 
                 if let selectedPDF, let snapshotHistoryViewState {
                     
@@ -226,11 +245,19 @@ struct LibraryView:View {
 
     private func snapshotHistorySidebar(_ snapshotHistoryViewState: SnapshotHistoryViewState?) -> some View {
         Group {
+            
             if let snapshotHistoryViewState {
-                snapshotHistoryView(snapshotHistoryViewState, .sidebar)
+            
+                SnapshotHistoryView(snapshotHistoryViewState, .sidebar) {
+                    pdfFile in
+
+                    libraryViewState.selectSnapshotVersion(pdfFile)
+                }
+                
                 
             } else {
                 VStack(alignment: .leading, spacing: 8) {
+                
                     Text("Version History")
                         .font(.headline)
 
@@ -238,19 +265,13 @@ struct LibraryView:View {
                         .foregroundStyle(.secondary)
                 }
                 .padding(12)
+                
             }
+            
         }
         .frame(minWidth: 215, idealWidth: 250, maxWidth: 304, maxHeight: .infinity, alignment: .topLeading)
         .background(Color(nsColor: .windowBackgroundColor))
-    }
-
-    private func snapshotHistoryView(_ snapshotHistoryViewState: SnapshotHistoryViewState, _ placement: SnapshotHistoryView.Placement) -> some View {
         
-        SnapshotHistoryView(snapshotHistoryViewState, placement) {
-            pdfFile in
-
-            SnapshotHistoryViewService.openVersion(libraryViewState, modelContext, pdfFile, librarySyncService)
-        }
     }
 
     @ViewBuilder
@@ -303,46 +324,65 @@ struct LibraryView:View {
         availableTags.map(\.normalizedName)
     }
     
-    private var displayedPDFFiles: [PDFFile] {
+    private func displayedPDFRows(_ pdfFiles: [PDFFile]) -> [PDFRow] {
         
-        return existingPDFFiles.filter {
-            pdfFile in
-
-            let matchesSelectedTag = switch libraryViewState.selectedTag {
-                
-            case .all:
-                true
-                
-            case .untagged:
-                pdfFile.tags.isEmpty
-                
-            case .tag(let name):
-                pdfFile.tags.contains {
-                    $0.normalizedName == name
-                }
-                
+        SnapshotHistoryService.groups(pdfFiles).compactMap {
+            versions in
+            
+            guard let title = SnapshotHistoryService.displayFileName(versions, libraryViewState.fileURL) else {
+                return nil
             }
 
-            return matchesSelectedTag && LibrarySearch.matches(pdfFile,libraryViewState.searchText,libraryViewState.selectedSearchMode, title: libraryViewState.fileURL(pdfFile).lastPathComponent)
-        
+            guard let pdfFile = versions.first(where: {
+                matchesLibraryFilters($0, title)
+            }) else {
+                return nil
+            }
+
+            let selectedVersion = libraryViewState.selectedSnapshotVersionID.flatMap {
+                id in
+
+                versions.first {
+                    $0.persistentModelID == id
+                }
+            }
+
+            return PDFRow(pdfFile: selectedVersion ?? pdfFile, title: title)
         }
+    }
+
+    private func matchesLibraryFilters(_ pdfFile: PDFFile, _ title: String) -> Bool {
+        
+        let matchesSelectedTag = switch libraryViewState.selectedTag {
+
+        case .all:
+            true
+
+        case .untagged:
+            pdfFile.tags.isEmpty
+
+        case .tag(let name):
+            pdfFile.tags.contains {
+                $0.normalizedName == name
+            }
+        }
+
+        return matchesSelectedTag && LibrarySearch.matches(pdfFile, libraryViewState.searchText, libraryViewState.selectedSearchMode, title: title, alternateTitle: libraryViewState.fileURL(pdfFile).lastPathComponent)
         
     }
 
-    private var displayedPDFFileIDs: [PersistentIdentifier] {
-        displayedPDFFiles.map(\.persistentModelID)
-    }
-
-    private var selectedPDFRow: PDFFile? {
+    private func selectedPDFRow(_ pdfFiles: [PDFFile], _ rows: [PDFRow]) -> PDFRow? {
         
-        guard let selectedID = libraryViewState.selectedPDFRowID else {
+        guard let selectedID = libraryViewState.selectedPDFRowID, let selectedPDF = pdfFiles.first(where: {
+            $0.persistentModelID == selectedID }) else {
             return nil
         }
 
-        return displayedPDFFiles.first {
-            $0.persistentModelID == selectedID
+        let id = SnapshotHistoryService.GroupID(selectedPDF)
+
+        return rows.first {
+            $0.id == id
         }
-        
     }
 
     private func tagSidebar() -> some View {
@@ -414,38 +454,48 @@ struct LibraryView:View {
         .labelsHidden()
     }
 
-    private func pdfListView() -> some View{
-        let files = displayedPDFFiles
+    private func pdfListView(_ pdfFiles: [PDFFile], _ rows: [PDFRow]) -> some View{
+        
+        let selection = Binding<SnapshotHistoryService.GroupID?> {
+            selectedPDFRow(pdfFiles, rows)?.id
+        } set: { id in
+            libraryViewState.selectedPDFRowID = rows.first(where: {
+                $0.id == id
+            })?.pdfFile.persistentModelID
+        }
 
-        return List(selection: $libraryViewState.selectedPDFRowID) {
-            ForEach(files) {
-                pdfFile in
+        return List(selection: selection) {
+            ForEach(rows) {
+                row in
                 
-                pdfRow(pdfFile)
-                    .tag(pdfFile.persistentModelID)
+                pdfRow(row)
+                    .tag(row.id)
+                
             }
         }
-        .contextMenu(forSelectionType: PersistentIdentifier.self) {
+        .contextMenu(forSelectionType: SnapshotHistoryService.GroupID.self) {
             selection in
 
-            if let id = selection.first, let pdfFile = files.first(where: {
-                $0.persistentModelID == id
+            if let id = selection.first, let row = rows.first(where: {
+                $0.id == id
             }) {
                 
-                pdfRowMenu(pdfFile)
+                pdfRowMenu(row.pdfFile)
                 
             }
             
         } primaryAction: {
             selection in
 
-            guard let id = selection.first, let pdfFile = files.first(where: {
-                $0.persistentModelID == id
+            guard let id = selection.first, let row = rows.first(where: {
+                $0.id == id
             }) else {
+                
                 return
+                
             }
 
-            LibraryViewService.openPDF(libraryViewState, modelContext, pdfFile, librarySyncService)
+            LibraryViewService.openPDF(libraryViewState, modelContext, row.pdfFile, librarySyncService)
         }
         .onExitCommand {
             libraryViewState.selectedPDFRowID = nil
@@ -477,7 +527,7 @@ struct LibraryView:View {
 
             // Version
             if let version = snapshotHistoryViewState.versions.first(where: snapshotHistoryViewState.isSelected) {
-                Text("Version 0.0.\(version.number)")
+                Text(version.label)
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
             }
@@ -529,10 +579,13 @@ struct LibraryView:View {
         .background(Color(nsColor: .windowBackgroundColor))
     }
 
-    private func pdfRow(_ pdfFile: PDFFile) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
+    private func pdfRow(_ row: PDFRow) -> some View {
+        
+        let pdfFile = row.pdfFile
+
+        return VStack(alignment: .leading, spacing: 6) {
             
-            Text(libraryViewState.fileURL(pdfFile).lastPathComponent)
+            Text(row.title)
 
             if libraryViewState.downloadingPDFs.contains(pdfFile.persistentModelID) {
                 
@@ -620,6 +673,12 @@ struct LibraryView:View {
                 
                 let snapshotHistoryViewState = SnapshotHistoryViewService.makeState(selectedPDFFile, existingPDFFiles)
 
+                let versions = snapshotHistoryViewState.versions.drop(while: {
+                    !snapshotHistoryViewState.isSelected($0)
+                }).map(\.pdfFile)
+
+                let title = SnapshotHistoryService.displayFileName(versions, libraryViewState.fileURL) ?? selectedPDFFile.resolvedURL.lastPathComponent
+
                 HStack {
                     // <Back, Translation Buttons>
                     Button("Back",action: {
@@ -638,7 +697,7 @@ struct LibraryView:View {
                     .disabled(libraryViewState.isTranslating || libraryViewState.displayedPDFData == nil)
                     // </Back, Translation Buttons>
                     
-                    Text(selectedPDFFile.resolvedURL.lastPathComponent )
+                    Text(title)
                         .lineLimit(1)
                     
                     Spacer()
@@ -650,7 +709,11 @@ struct LibraryView:View {
                             libraryViewState.showSnapshotHistory = true
                         }
                         .popover(isPresented: $libraryViewState.showSnapshotHistory) {
-                            snapshotHistoryView(snapshotHistoryViewState, .popover)
+                            SnapshotHistoryView(snapshotHistoryViewState, .popover) {
+                                pdfFile in
+
+                                SnapshotHistoryViewService.openVersion(libraryViewState, modelContext, pdfFile, librarySyncService)
+                            }
                         }
                         
                     }
