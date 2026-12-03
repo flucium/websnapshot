@@ -51,6 +51,7 @@
 
 /* Begin PBXFileReference section */
 		9E0A733130C139660064A966 /* WebSnapshotDataInspectorApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebSnapshotDataInspectorApp.swift; sourceTree = "<group>"; };
+		9E0A733230C139AC0064A966 /* HomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeView.swift; sourceTree = "<group>"; };
 		9E3A516C2FB4497700602CC6 /* WebSnapshot.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = WebSnapshot.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		A10000012FB5000000000001 /* WebSnapshotTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = WebSnapshotTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		B20000000000000000000011 /* SafariWebExtensionHandler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SafariWebExtensionHandler.swift; sourceTree = "<group>"; };
@@ -119,6 +120,7 @@
 		9E0A733030C139430064A966 /* WebSnapshotDataInspector */ = {
 			isa = PBXGroup;
 			children = (
+				9E0A733230C139AC0064A966 /* HomeView.swift */,
 				9E0A733130C139660064A966 /* WebSnapshotDataInspectorApp.swift */,
 			);
 			path = WebSnapshotDataInspector;
