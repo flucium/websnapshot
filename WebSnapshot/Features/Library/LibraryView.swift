@@ -135,13 +135,26 @@ struct LibraryView:View {
             }
             
             Button("Cancel", role: .cancel) {
-                libraryViewState.pendingDeletionPDFFile = nil
+                libraryViewState.pendingDeletionPDFFiles = []
             }
             
         } message: {
             
-            if let pdfFile = libraryViewState.pendingDeletionPDFFile {
-                Text(moveDeletedFilesToTrash ? "\(pdfFile.resolvedURL.lastPathComponent) will be moved to Trash." : "\(pdfFile.resolvedURL.lastPathComponent) will be permanently deleted. This cannot be undone.")
+            let pdfFiles = libraryViewState.pendingDeletionPDFFiles
+
+            if let pdfFile = pdfFiles.first {
+                
+                let fileName = SnapshotHistoryService.displayFileName(pdfFiles, libraryViewState.fileURL) ?? pdfFile.resolvedURL.lastPathComponent
+
+                if pdfFiles.count > 1 {
+                    
+                    Text(moveDeletedFilesToTrash ? "All \(pdfFiles.count) versions of \(fileName) will be moved to Trash." : "All \(pdfFiles.count) versions of \(fileName) will be permanently deleted. This cannot be undone.")
+                    
+                } else {
+                    
+                    Text(moveDeletedFilesToTrash ? "\(fileName) will be moved to Trash." : "\(fileName) will be permanently deleted. This cannot be undone.")
+                    
+                }
             }
             
             if storageSettings.first?.syncEnabled == true {
@@ -673,11 +686,7 @@ struct LibraryView:View {
                 
                 let snapshotHistoryViewState = SnapshotHistoryViewService.makeState(selectedPDFFile, existingPDFFiles)
 
-                let versions = snapshotHistoryViewState.versions.drop(while: {
-                    !snapshotHistoryViewState.isSelected($0)
-                }).map(\.pdfFile)
-
-                let title = SnapshotHistoryService.displayFileName(versions, libraryViewState.fileURL) ?? selectedPDFFile.resolvedURL.lastPathComponent
+                let title = displayFileName(selectedPDFFile, snapshotHistoryViewState)
 
                 HStack {
                     // <Back, Translation Buttons>
@@ -757,6 +766,15 @@ struct LibraryView:View {
     }
 
     
+    private func displayFileName(_ pdfFile: PDFFile, _ snapshotHistoryViewState: SnapshotHistoryViewState) -> String {
+        
+        let versions = snapshotHistoryViewState.versions.drop(while: {
+            !snapshotHistoryViewState.isSelected($0)
+        }).map(\.pdfFile)
+
+        return SnapshotHistoryService.displayFileName(versions, libraryViewState.fileURL) ?? pdfFile.resolvedURL.lastPathComponent
+    }
+
     private func editTags(_ pdfFile: PDFFile) {
         libraryViewState.presentTagEditor(pdfFile)
     }
