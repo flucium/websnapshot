@@ -94,7 +94,7 @@ final class LibraryViewState:ObservableObject{
 
     @Published var errorTitle = "Library Operation Could Not Be Completed"
 
-    @Published var pendingDeletionPDFFile: PDFFile?
+    @Published var pendingDeletionPDFFiles: [PDFFile] = []
 
     @Published var showDeleteConfirmation = false
     
