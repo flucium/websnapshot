@@ -16,6 +16,8 @@
 		B20000000000000000000007 /* WebSnapshotSafariExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = B20000000000000000000018 /* WebSnapshotSafariExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		C30000000000000000000001 /* LICENSE in Resources */ = {isa = PBXBuildFile; fileRef = C30000000000000000000011 /* LICENSE */; };
 		C30000000000000000000002 /* LICENSE_THIRDPARTY in Resources */ = {isa = PBXBuildFile; fileRef = C30000000000000000000012 /* LICENSE_THIRDPARTY */; };
+		D40000000000000000000001 /* HomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9E0A733230C139AC0064A966 /* HomeView.swift */; };
+		D40000000000000000000002 /* WebSnapshotDataInspectorApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9E0A733130C139660064A966 /* WebSnapshotDataInspectorApp.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -64,6 +66,7 @@
 		B20000000000000000000018 /* WebSnapshotSafariExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; path = WebSnapshotSafariExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		C30000000000000000000011 /* LICENSE */ = {isa = PBXFileReference; lastKnownFileType = text; path = LICENSE; sourceTree = "<group>"; };
 		C30000000000000000000012 /* LICENSE_THIRDPARTY */ = {isa = PBXFileReference; lastKnownFileType = text; path = LICENSE_THIRDPARTY; sourceTree = "<group>"; };
+		D40000000000000000000003 /* WebSnapshotDataInspector.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = WebSnapshotDataInspector.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -114,6 +117,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		D40000000000000000000005 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -146,6 +156,7 @@
 				9E3A516C2FB4497700602CC6 /* WebSnapshot.app */,
 				B20000000000000000000018 /* WebSnapshotSafariExtension.appex */,
 				A10000012FB5000000000001 /* WebSnapshotTests.xctest */,
+				D40000000000000000000003 /* WebSnapshotDataInspector.app */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -246,6 +257,23 @@
 			productReference = B20000000000000000000018 /* WebSnapshotSafariExtension.appex */;
 			productType = "com.apple.product-type.app-extension";
 		};
+		D40000000000000000000007 /* WebSnapshotDataInspector */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = D4000000000000000000000A /* Build configuration list for PBXNativeTarget "WebSnapshotDataInspector" */;
+			buildPhases = (
+				D40000000000000000000004 /* Sources */,
+				D40000000000000000000005 /* Frameworks */,
+				D40000000000000000000006 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = WebSnapshotDataInspector;
+			productName = WebSnapshotDataInspector;
+			productReference = D40000000000000000000003 /* WebSnapshotDataInspector.app */;
+			productType = "com.apple.product-type.application";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -282,6 +310,7 @@
 				B20000000000000000000040 /* WebSnapshotSafariExtension */,
 				9E3A516B2FB4497700602CC6 /* WebSnapshot */,
 				A10000062FB5000000000006 /* WebSnapshotTests */,
+				D40000000000000000000007 /* WebSnapshotDataInspector */,
 			);
 		};
 /* End PBXProject section */
@@ -313,6 +342,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		D40000000000000000000006 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
@@ -337,6 +373,15 @@
 			files = (
 				B20000000000000000000001 /* SafariWebExtensionHandler.swift in Sources */,
 				B20000000000000000000002 /* SafariCaptureRequest.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		D40000000000000000000004 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				D40000000000000000000001 /* HomeView.swift in Sources */,
+				D40000000000000000000002 /* WebSnapshotDataInspectorApp.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -656,6 +701,42 @@
 			};
 			name = Release;
 		};
+		D40000000000000000000008 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				MACOSX_DEPLOYMENT_TARGET = 26.4;
+				MARKETING_VERSION = 0.0.1;
+				PRODUCT_BUNDLE_IDENTIFIER = flucium.WebSnapshotDataInspector;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = macosx;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		D40000000000000000000009 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				MACOSX_DEPLOYMENT_TARGET = 26.4;
+				MARKETING_VERSION = 0.0.1;
+				PRODUCT_BUNDLE_IDENTIFIER = flucium.WebSnapshotDataInspector;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = macosx;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -691,6 +772,15 @@
 			buildConfigurations = (
 				B20000000000000000000041 /* Debug */,
 				B20000000000000000000042 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		D4000000000000000000000A /* Build configuration list for PBXNativeTarget "WebSnapshotDataInspector" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				D40000000000000000000008 /* Debug */,
+				D40000000000000000000009 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
