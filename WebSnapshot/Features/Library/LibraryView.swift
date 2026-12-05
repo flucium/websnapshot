@@ -21,6 +21,8 @@ struct LibraryView:View {
 
     @Environment(\.showLibraryHistory) private var showLibraryHistory
 
+    @Environment(\.showLibraryDetails) private var showLibraryDetails
+
     @Query private var pdfFiles: [PDFFile]
     
     @Query private var pdfTags: [PDFTag]
@@ -238,8 +240,9 @@ struct LibraryView:View {
                 .padding(.horizontal)
 
                 pdfListView(pdfFiles, rows)
-
-                if let selectedPDF, let snapshotHistoryViewState {
+                
+                // Details
+                if showLibraryDetails, let selectedPDF, let snapshotHistoryViewState {
                     
                     Divider()
                     
