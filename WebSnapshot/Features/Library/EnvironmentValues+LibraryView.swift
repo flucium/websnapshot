@@ -3,4 +3,5 @@ import SwiftUI
 
 extension EnvironmentValues {
     @Entry var showLibraryHistory = true
+    @Entry var showLibraryDetails = true
 }
