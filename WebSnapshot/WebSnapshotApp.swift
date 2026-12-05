@@ -9,6 +9,8 @@ struct WebSnapshotApp: App {
 
     @AppStorage("showLibraryHistory") private var showLibraryHistory = false
     
+    @AppStorage("showLibraryDetails") private var showLibraryDetails = true
+    
     @State private var pdfPreviewRequest: PDFPreviewRequest?
 
     var body: some Scene {
@@ -20,7 +22,10 @@ struct WebSnapshotApp: App {
             WebSnapshotRootView(libraryStartupService: appDelegate.libraryStartupService, mainWindowRequest: $request, appDelegate: appDelegate )
             .frame(minWidth: 980, minHeight: 400)
             .environment(\.showLibraryHistory, showLibraryHistory)
-            .environment(\.requestPDFPreview, { request in
+            .environment(\.showLibraryDetails, showLibraryDetails)
+            .environment(\.requestPDFPreview, {
+                request in
+                
                 pdfPreviewRequest = request
             })
         }
@@ -28,7 +33,7 @@ struct WebSnapshotApp: App {
         .windowResizability(.contentMinSize)
         .commands {
             // Menu
-            AppCommands(showLibraryHistory: $showLibraryHistory, appDelegate: appDelegate)
+            AppCommands(showLibraryHistory: $showLibraryHistory, showLibraryDetails: $showLibraryDetails, appDelegate: appDelegate)
         }
 
         // About window
@@ -72,6 +77,8 @@ private struct AppCommands: Commands {
     
     @Binding var showLibraryHistory: Bool
     
+    @Binding var showLibraryDetails: Bool
+    
     let appDelegate: WebSnapshotAppDelegate
 
     var body: some Commands {
@@ -90,6 +97,7 @@ private struct AppCommands: Commands {
         CommandGroup(after: .toolbar) {
             Menu("Library") {
                 Toggle("History", isOn: $showLibraryHistory)
+                Toggle("Details", isOn: $showLibraryDetails)
             }
         }
     }
