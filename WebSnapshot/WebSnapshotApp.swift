@@ -9,7 +9,7 @@ struct WebSnapshotApp: App {
 
     @AppStorage("showLibraryHistory") private var showLibraryHistory = false
     
-    @AppStorage("showLibraryDetails") private var showLibraryDetails = true
+    @AppStorage("showLibraryDetails") private var showLibraryDetails = false
     
     @State private var pdfPreviewRequest: PDFPreviewRequest?
 
@@ -536,7 +536,8 @@ final class WebSnapshotAppDelegate: NSObject, NSApplicationDelegate {
         
         let iconSize = NSSize(width: 128, height: 128)
 
-        let applicationIcon = NSImage(size: iconSize, flipped: false) { _ in
+        let applicationIcon = NSImage(size: iconSize, flipped: false) {
+            _ in
             
             let iconRect = NSRect(origin: .zero, size: iconSize).insetBy(dx: 12, dy: 12)
 
