@@ -8,6 +8,7 @@ if (( $# > 1 )); then
 fi
 
 action=build
+build_settings=()
 
 case "${1:-debug}" in
     debug)
@@ -15,6 +16,11 @@ case "${1:-debug}" in
         ;;
     release)
         configuration=Release
+        build_settings=(
+            DEPLOYMENT_POSTPROCESSING=YES
+            STRIP_INSTALLED_PRODUCT=YES
+            STRIP_STYLE=non-global
+        )
         ;;
     clean)
         configuration=Debug
@@ -31,4 +37,5 @@ exec xcodebuild \
     -scheme WebSnapshot \
     -configuration "$configuration" \
     -destination 'platform=macOS' \
+    "${build_settings[@]}" \
     "$action"
