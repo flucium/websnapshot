@@ -7,13 +7,25 @@ import SwiftData
 struct WebSnapshotApp: App {
     @NSApplicationDelegateAdaptor(WebSnapshotAppDelegate.self) private var appDelegate
 
-    @AppStorage("showLibraryHistory") private var showLibraryHistory = false
+    @AppStorage(LibraryDisplayKey.showLibraryHistory.rawValue) private var showLibraryHistory = false
     
-    @AppStorage("showLibraryDetails") private var showLibraryDetails = false
+    @AppStorage(LibraryDisplayKey.showLibraryDetails.rawValue) private var showLibraryDetails = false
 
-    @AppStorage("showLibraryTags") private var showLibraryTags = true
+    @AppStorage(LibraryDisplayKey.showLibraryTags.rawValue) private var showLibraryTags = true
     
     @State private var pdfPreviewRequest: PDFPreviewRequest?
+    
+    private enum LibraryDisplayKey: String, CaseIterable {
+        case showLibraryHistory
+        case showLibraryDetails
+        case showLibraryTags
+    }
+    
+    static func resetLibraryDisplaySettings() {
+        for key in LibraryDisplayKey.allCases {
+            UserDefaults.standard.removeObject(forKey: key.rawValue)
+        }
+    }
 
     var body: some Scene {
         //
