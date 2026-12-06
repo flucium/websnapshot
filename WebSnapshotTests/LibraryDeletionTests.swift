@@ -361,6 +361,78 @@ final class LibraryDeletionTests: XCTestCase {
         XCTAssertNil(try ModelContext(container).fetch(FetchDescriptor<StorageSettings>()).first?.pendingSyncDeletions)
     }
 
+    func testResetClearsLocalDataAndOnlyMovesLocalPDFsToTrash() throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let cloudDirectory = directory.appendingPathComponent("Library/Mobile Documents/com~apple~CloudDocs")
+        try FileManager.default.createDirectory(at: cloudDirectory, withIntermediateDirectories: true)
+        let link = directory.appendingPathComponent("Drive")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: cloudDirectory)
+
+        let local = directory.appendingPathComponent("Local.pdf")
+        let synced = directory.appendingPathComponent("Synced.pdf")
+        let cloud = cloudDirectory.appendingPathComponent("Cloud.pdf")
+        for url in [local, synced, cloud] {
+            try Data("fixture".utf8).write(to: url)
+        }
+
+        let container = try makeContainer()
+        let context = container.mainContext
+        let storage = StorageSettings(.fixed)
+        storage.syncEnabled = true
+        storage.pendingSyncDeletions = try JSONEncoder().encode(["Synced.pdf"])
+        context.insert(storage)
+        context.insert(AppearanceSettings(.dark))
+        context.insert(PDFTag("Unused", normalizedName: "unused"))
+
+        let localPDF = PDFFile(local)
+        localPDF.searchableText = "cached content"
+        context.insert(localPDF)
+        context.insert(PDFFile(local))
+        context.insert(PDFFile(cloud))
+        context.insert(PDFFile(link.appendingPathComponent("Cloud.pdf")))
+        let syncedPDF = PDFFile(synced)
+        syncedPDF.syncRelativePath = "Synced.pdf"
+        context.insert(syncedPDF)
+        try context.save()
+
+        var moved: [String] = []
+        try LibraryService.resetLocalData(context, sync) { url in
+            moved.append(url.path)
+        }
+
+        XCTAssertEqual(moved, [local.path])
+        try assertEmpty(container)
+        let saved = ModelContext(container)
+        XCTAssertEqual(try saved.fetchCount(FetchDescriptor<AppearanceSettings>()), 0)
+        XCTAssertEqual(try saved.fetchCount(FetchDescriptor<StorageSettings>()), 0)
+    }
+
+    func testResetPreservesLocalRecordsWhenTrashMoveFails() throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appendingPathComponent("Local.pdf")
+        try Data("fixture".utf8).write(to: url)
+        let container = try makeContainer()
+        let context = container.mainContext
+        context.insert(PDFFile(url))
+        context.insert(PDFTag("Keep", normalizedName: "keep"))
+        context.insert(AppearanceSettings(.dark))
+        context.insert(StorageSettings(.fixed))
+        try context.save()
+
+        XCTAssertThrowsError(try LibraryService.resetLocalData(context, sync) { _ in
+            throw CocoaError(.fileWriteNoPermission)
+        })
+
+        let saved = ModelContext(container)
+        XCTAssertEqual(try saved.fetchCount(FetchDescriptor<PDFFile>()), 1)
+        XCTAssertEqual(try saved.fetchCount(FetchDescriptor<PDFTag>()), 1)
+        XCTAssertEqual(try saved.fetchCount(FetchDescriptor<AppearanceSettings>()), 1)
+        XCTAssertEqual(try saved.fetchCount(FetchDescriptor<StorageSettings>()), 1)
+        XCTAssertFalse(sync.librarySyncState.isSwitching)
+    }
+
     private func assertEmpty(_ container: ModelContainer, file: StaticString = #filePath, line: UInt = #line) throws {
         let context = ModelContext(container)
         XCTAssertEqual(try context.fetchCount(FetchDescriptor<PDFFile>()), 0, file: file, line: line)
