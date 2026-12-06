@@ -10,6 +10,8 @@ struct WebSnapshotApp: App {
     @AppStorage("showLibraryHistory") private var showLibraryHistory = false
     
     @AppStorage("showLibraryDetails") private var showLibraryDetails = false
+
+    @AppStorage("showLibraryTags") private var showLibraryTags = true
     
     @State private var pdfPreviewRequest: PDFPreviewRequest?
 
@@ -23,6 +25,7 @@ struct WebSnapshotApp: App {
             .frame(minWidth: 980, minHeight: 400)
             .environment(\.showLibraryHistory, showLibraryHistory)
             .environment(\.showLibraryDetails, showLibraryDetails)
+            .environment(\.showLibraryTags, showLibraryTags)
             .environment(\.requestPDFPreview, {
                 request in
                 
@@ -33,7 +36,12 @@ struct WebSnapshotApp: App {
         .windowResizability(.contentMinSize)
         .commands {
             // Menu
-            AppCommands(showLibraryHistory: $showLibraryHistory, showLibraryDetails: $showLibraryDetails, appDelegate: appDelegate)
+            AppCommands(
+                showLibraryHistory: $showLibraryHistory,
+                showLibraryDetails: $showLibraryDetails,
+                showLibraryTags: $showLibraryTags,
+                appDelegate: appDelegate
+            )
         }
 
         // About window
@@ -78,6 +86,8 @@ private struct AppCommands: Commands {
     @Binding var showLibraryHistory: Bool
     
     @Binding var showLibraryDetails: Bool
+
+    @Binding var showLibraryTags: Bool
     
     let appDelegate: WebSnapshotAppDelegate
 
@@ -98,6 +108,7 @@ private struct AppCommands: Commands {
             Menu("Library") {
                 Toggle("History", isOn: $showLibraryHistory)
                 Toggle("Details", isOn: $showLibraryDetails)
+                Toggle("Tags", isOn: $showLibraryTags)
             }
         }
     }
