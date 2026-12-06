@@ -218,6 +218,153 @@ enum LibraryService {
         }
     }
 
+    static func resetLocalData(_ context: ModelContext, _ librarySyncService: LibrarySyncService, moveFile: (URL) throws -> Void = FileIO.moveToTrash) throws {
+        
+        try librarySyncService.resetLocalLibrary {
+        
+            let pdfFiles = try context.fetch(FetchDescriptor<PDFFile>())
+            
+            let tags = try context.fetch(FetchDescriptor<PDFTag>())
+            
+            let appearance = try context.fetch(FetchDescriptor<AppearanceSettings>())
+            
+            let storage = try context.fetch(FetchDescriptor<StorageSettings>())
+
+            let localFiles = try pdfFiles.compactMap {
+                try localPDFForReset($0)
+            }
+            
+            var movedPaths = Set<String>()
+
+            for file in localFiles {
+            
+                guard movedPaths.insert(file.path).inserted else {
+                    continue
+                }
+
+                do {
+                    try moveFile(file.url)
+                } catch {
+                    
+                    throw AppError.invalidIO("The PDF “\(file.url.lastPathComponent)” could not be moved to Trash. Fix the file access and try the reset again.", "\(file.path)\n\(error.localizedDescription)", error)
+                    
+                }
+            }
+
+            try update(context, "WebSnapshot’s local data could not be reset.") {
+                
+                for pdfFile in pdfFiles {
+                    context.delete(pdfFile)
+                }
+
+                for tag in tags {
+                    context.delete(tag)
+                }
+
+                for setting in appearance {
+                    context.delete(setting)
+                }
+
+                for setting in storage {
+                    context.delete(setting)
+                }
+
+                return true
+            }
+        }
+    }
+
+    private static func localPDFForReset(_ pdfFile: PDFFile) throws -> (url: URL, path: String)? {
+     
+        guard pdfFile.syncRelativePath == nil else {
+            return nil
+        }
+
+        let url: URL
+
+        do {
+            
+            url = try pdfFile.resolveURL()
+            
+        } catch {
+            
+            if isCloudStoragePath(pdfFile.url) {
+                return nil
+            }
+
+            if let bookmarkData = pdfFile.bookmarkData, URL.bookmarkTargetIsMissing(bookmarkData, error), FileIO.availability(pdfFile.url) == .missing {
+                
+                return nil
+            }
+            
+
+            throw error
+        }
+
+        guard url.isFileURL, !isCloudStoragePath(url) else {
+            return nil
+        }
+
+        let accessing = url.startAccessingSecurityScopedResource()
+
+        defer {
+            
+            if accessing {
+                url.stopAccessingSecurityScopedResource()
+            }
+            
+        }
+
+        let resolved = url.resolvingSymlinksInPath().standardizedFileURL
+        
+        let fileManager = FileManager.default
+
+        guard !isCloudStoragePath(resolved), !fileManager.isUbiquitousItem(at: url), !fileManager.isUbiquitousItem(at: url.deletingLastPathComponent()) else {
+            
+            return nil
+        }
+
+        switch FileIO.availability(url) {
+            
+        case .missing:
+            return nil
+        
+        case .unavailable:
+            throw AppError.invalidIO("The PDF “\(url.lastPathComponent)” could not be accessed.", url.path)
+        
+        case .available:
+            break
+        
+        }
+
+        let values = try url.resourceValues( forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .volumeIsLocalKey] )
+
+        guard values.volumeIsLocal == true else {
+            return nil
+        }
+
+        guard values.isRegularFile == true, values.isSymbolicLink == false else {
+            throw AppError.invalidIO("The item “\(url.lastPathComponent)” is no longer a regular file.", url.path)
+        }
+
+        return (url, resolved.path)
+    }
+
+    private static func isCloudStoragePath(_ url: URL) -> Bool {
+        
+        let components = url.standardizedFileURL.pathComponents.map {
+            $0.lowercased()
+        }
+
+        return components.contains("com~apple~clouddocs") || zip(components, components.dropFirst()).contains {
+            parent, child in
+            
+            parent == "library" && (child == "mobile documents" || child == "cloudstorage")
+            
+        }
+        
+    }
+
     private static func deleteLocalPDF(_ context: ModelContext, _ pdfFile: PDFFile, _ librarySyncService: LibrarySyncService, _ removeFile: ((URL) throws -> Void)?) throws {
         
         if pdfFile.availability == .missing {
@@ -229,6 +376,7 @@ enum LibraryService {
     }
 
     static func removePDFRecords(_ context: ModelContext, _ url: URL, _ librarySyncService: LibrarySyncService, _ removeFile: ((URL) throws -> Void)? = nil) throws {
+        
         try librarySyncService.requireReady()
         
         if LibrarySyncService.isEnabled(context) {
