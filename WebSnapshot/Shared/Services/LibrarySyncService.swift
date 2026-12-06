@@ -8,6 +8,8 @@ final class LibrarySyncService: ObservableObject {
 
     private var isRefreshing = false
 
+    private var activeDownloads = 0
+
     private var modeGeneration: UInt64 = 0
 
     private var indexCache = SyncIndexStore.Cache()
@@ -24,6 +26,29 @@ final class LibrarySyncService: ObservableObject {
         if librarySyncState.isSwitching {
             throw AppError.error("Wait for the library migration to finish before making changes.")
         }
+    }
+
+    func resetLocalLibrary(_ reset: () throws -> Void) throws {
+        
+        try requireReady()
+
+        guard !isRefreshing, activeDownloads == 0 else {
+            throw AppError.error("Wait for the current library sync or download to finish, then try again.")
+        }
+
+        librarySyncState.isSwitching = true
+
+        defer {
+            librarySyncState.isSwitching = false
+        }
+
+        try reset()
+
+        modeGeneration &+= 1
+        
+        indexCache = SyncIndexStore.Cache()
+        
+        librarySyncState.lastError = nil
     }
 
     static func localStorageURL(_ storageSettings: StorageSettings) throws -> URL? {
@@ -205,6 +230,12 @@ final class LibrarySyncService: ObservableObject {
         
         guard let setting = try Self.settings(context), setting.syncEnabled else {
             return
+        }
+
+        activeDownloads += 1
+
+        defer {
+            activeDownloads -= 1
         }
         
         let generation = modeGeneration
