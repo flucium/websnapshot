@@ -176,15 +176,28 @@ enum StorageSettingsService {
     }
 
     static func saveFixedStorage(_ modelContext: ModelContext,_ url: URL, _ librarySyncService: LibrarySyncService) throws {
+        
         try librarySyncService.requireReady()
         
         if LibrarySyncService.isEnabled(modelContext) {
             throw AppError.error("The storage folder cannot be changed while Sync is on.")
         }
+
+        let accessing = url.startAccessingSecurityScopedResource()
+
+        defer {
+            if accessing {
+                url.stopAccessingSecurityScopedResource()
+            }
+        }
         
         do {
             
             let bookmarkData = try URL.securityScopedBookmarkData(url)
+
+            let pdfs = try SyncMigration.fixedStoragePDFs(url, excluding: [])
+
+            try PDFFileService.registerUntracked(pdfs, modelContext)
 
             try upsert(modelContext, .fixed) {
                 settings in
@@ -198,9 +211,11 @@ enum StorageSettingsService {
             
         } catch let error as AppError {
             modelContext.rollback()
+            
             throw error
         } catch {
             modelContext.rollback()
+            
             throw AppError.system("The fixed storage folder could not be saved.",error.localizedDescription,error)
         }
     }
