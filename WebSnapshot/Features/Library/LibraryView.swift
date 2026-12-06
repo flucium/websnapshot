@@ -23,6 +23,8 @@ struct LibraryView:View {
 
     @Environment(\.showLibraryDetails) private var showLibraryDetails
 
+    @Environment(\.showLibraryTags) private var showLibraryTags
+
     @Query private var pdfFiles: [PDFFile]
     
     @Query private var pdfTags: [PDFTag]
@@ -182,7 +184,10 @@ struct LibraryView:View {
         }
 
         return HSplitView {
-            tagSidebar()
+            
+            if showLibraryTags {
+                tagSidebar()
+            }
 
             VStack {
                 searchControlsView()
@@ -195,7 +200,9 @@ struct LibraryView:View {
                     
                         Text("Preparing content search… (\(libraryContentState.pendingCount) PDFs remaining)")
                             .font(.caption)
+                        
                         Spacer()
+                        
                     }
                     .padding(.horizontal)
                     
@@ -369,7 +376,9 @@ struct LibraryView:View {
 
     private func matchesLibraryFilters(_ pdfFile: PDFFile, _ title: String) -> Bool {
         
-        let matchesSelectedTag = switch libraryViewState.selectedTag {
+        let selectedTag = showLibraryTags ? libraryViewState.selectedTag : .all
+        
+        let matchesSelectedTag = switch selectedTag {
 
         case .all:
             true
