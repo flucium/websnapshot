@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import SwiftData
 
@@ -206,10 +207,61 @@ final class SettingsViewService {
         }
     }
 
+    static func confirmResetWebSnapshot(_ settingsViewState: SettingsViewState, _ context: ModelContext, _ librarySyncService: LibrarySyncService, libraryContentService: LibraryContentService) {
+       
+        // Msg
+        let message = """
+        PDFs registered in the library and stored locally will be moved to Trash. Files in iCloud and iCloud Drive will be kept.
+
+        WebSnapshot will erase all library entries, tags, and search data on this Mac. Its appearance, storage, deletion, and display settings will return to their defaults, and its saved iCloud connection will be cleared.
+        """
+
+        guard confirmReset("Reset WebSnapshot on This Mac?", message, .warning), confirmReset("Are You Sure You Want to Delete This Data?", "Click OK to move local library PDFs to Trash and erase the app’s local data and settings.", .critical) else {
+        
+            return
+        }
+        
+
+        do {
+            
+            guard !libraryContentService.state.isRefreshingCache else {
+                throw AppError.error("Wait for the search cache refresh to finish, then try again.")
+            }
+
+            try LibraryService.resetLocalData(context, librarySyncService)
+
+            libraryContentService.libraryDidClear()
+
+            WebSnapshotApp.resetLibraryDisplaySettings()
+
+            clearError(settingsViewState)
+            
+        } catch {
+            handle(error, "WebSnapshot Could Not Be Reset", "Reset WebSnapshot on this Mac", settingsViewState)
+        }
+    }
+
+    private static func confirmReset(_ title: String, _ message: String, _ style: NSAlert.Style) -> Bool {
+        
+        let alert = NSAlert()
+
+        alert.messageText = title
+        alert.informativeText = message
+        alert.alertStyle = style
+
+        // OK | Cancel
+        alert.addButton(withTitle: "OK").keyEquivalent = ""
+        alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
+
+        return alert.runModal() == .alertFirstButtonReturn
+    }
+
     private static func clearError(_ state: SettingsViewState) {
+        
         if state.appError != nil {
             state.appError = nil
         }
+        
     }
 
     private static func handle(_ error: Error,_ title: String,_ operation: String,_ state: SettingsViewState,_ targetURL: URL? = nil) {
