@@ -63,6 +63,8 @@ struct SettingsView: View {
 
                     deleteView()
 
+                    resetWebSnapshotView()
+
                 }
                 .frame(maxWidth: 720)
                 
@@ -127,7 +129,9 @@ struct SettingsView: View {
                 return
             }
 
-            Task { @MainActor in
+            Task {
+                @MainActor in
+                
                 if !SettingsViewService.saveDeletion(settingsViewState, modelContext, savedDeletionConfirmation, enabled) {
                     settingsViewState.selectedMoveToTrash = previousValue
                 }
@@ -161,7 +165,9 @@ struct SettingsView: View {
                 return
             }
 
-            Task { @MainActor in
+            Task {
+                @MainActor in
+                
                 let didSave = SettingsViewService.saveAppearance(settingsViewState, modelContext, appearance)
                 
                 if !didSave {
@@ -178,7 +184,9 @@ struct SettingsView: View {
                 return
             }
 
-            Task { @MainActor in
+            Task {
+                @MainActor in
+                
                 let didSave = SettingsViewService.saveStorage(settingsViewState, modelContext, storage, librarySyncService)
             
                 if !didSave {
@@ -499,6 +507,29 @@ struct SettingsView: View {
             }
             .disabled(libraryContentState.isRefreshingCache)
         }
+    }
+
+    private func resetWebSnapshotView() -> some View {
+        SettingsSection("arrow.counterclockwise", isDestructive: true) {
+
+            VStack(alignment: .leading, spacing: 3) {
+
+                Text("Reset WebSnapshot")
+                    .font(.headline)
+
+                Text("Move local library PDFs to Trash and reset WebSnapshot’s library and settings on this Mac.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+
+            }
+
+            Button("Reset WebSnapshot…", role: .destructive) {
+                SettingsViewService.confirmResetWebSnapshot(settingsViewState, modelContext, librarySyncService, libraryContentService: libraryContentService)
+            }
+            .disabled(libraryContentState.isRefreshingCache)
+            
+        }
+        
     }
     
 }
