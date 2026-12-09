@@ -216,6 +216,7 @@ final class SettingsViewService {
         WebSnapshot will erase all library entries, tags, and search data on this Mac. Its appearance, storage, deletion, and display settings will return to their defaults, and its saved iCloud connection will be cleared.
         """
 
+        // Reset checkbox
         let ownerIDOption = NSButton(checkboxWithTitle: "Also reset this Mac’s folder owner ID", target: nil, action: nil)
 
         ownerIDOption.state = .off
@@ -260,6 +261,7 @@ final class SettingsViewService {
             return
         }
 
+        // Reset Owner ID
         if resetOwnerID {
             do {
                 try librarySyncService.fixedStorageOwnership.resetOwnerID()
