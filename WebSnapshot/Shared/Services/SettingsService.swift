@@ -369,7 +369,8 @@ final class FixedStorageOwnership {
         self.deleteOwnerID = deleteOwnerID
         
     }
-
+    
+    // UUID
     @discardableResult
     func claim(_ directory: URL) throws -> UUID {
         let url = Self.markerURL(directory)
@@ -510,21 +511,28 @@ final class FixedStorageOwnership {
     }
 }
 
+// Keychain
 private nonisolated enum FixedStorageOwnerKeychain {
     
+    // kSecClass
     private static var query: [String: Any] {
         [kSecClass as String: kSecClassGenericPassword,
          
+         // kSecAttrService
          kSecAttrService as String: "flucium.WebSnapshot.fixed-storage",
          
+         // kSecAttrAccount
          kSecAttrAccount as String: "folder-owner-id",
          
+         // kSecAttrSynchronizable
          kSecAttrSynchronizable as String: false,
          
+         // kSecUseDataProtectionKeychain
          kSecUseDataProtectionKeychain as String: true]
         
     }
 
+    // Keychain API
     static func read() throws -> UUID? {
         var query = query
         
@@ -549,12 +557,16 @@ private nonisolated enum FixedStorageOwnerKeychain {
 
         return id
     }
-
+    
+    // Keychain API
     static func create(_ id: UUID) throws -> Bool {
         
         var attributes = query
         
+        // kSecAttrAccessible
         attributes[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        
+        // kSecValueData
         attributes[kSecValueData as String] = Data(id.uuidString.utf8)
 
         let status = SecItemAdd(attributes as CFDictionary, nil)
@@ -570,6 +582,7 @@ private nonisolated enum FixedStorageOwnerKeychain {
         return true
     }
 
+    // Keychain API
     static func delete() throws {
         let status = SecItemDelete(query as CFDictionary)
         guard status == errSecSuccess || status == errSecItemNotFound else {
