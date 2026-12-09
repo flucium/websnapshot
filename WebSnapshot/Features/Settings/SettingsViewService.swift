@@ -216,7 +216,25 @@ final class SettingsViewService {
         WebSnapshot will erase all library entries, tags, and search data on this Mac. Its appearance, storage, deletion, and display settings will return to their defaults, and its saved iCloud connection will be cleared.
         """
 
-        guard confirmReset("Reset WebSnapshot on This Mac?", message, .warning), confirmReset("Are You Sure You Want to Delete This Data?", "Click OK to move local library PDFs to Trash and erase the app’s local data and settings.", .critical) else {
+        let ownerIDOption = NSButton(checkboxWithTitle: "Also reset this Mac’s folder owner ID", target: nil, action: nil)
+
+        ownerIDOption.state = .off
+
+        ownerIDOption.sizeToFit()
+
+        guard confirmReset("Reset WebSnapshot on This Mac?", message, .warning, accessoryView: ownerIDOption) else {
+            return
+        }
+
+        let resetOwnerID = ownerIDOption.state == .on
+        
+        var finalMessage = "Click OK to move local library PDFs to Trash and erase the app’s local data and settings."
+        
+        if resetOwnerID {
+            finalMessage += "\n\nThis Mac’s folder owner ID will be removed from the Keychain. Choose a new Fixed folder after the reset. Existing folders assigned to the old ID require an ownership transfer."
+        }
+
+        guard confirmReset("Are You Sure You Want to Delete This Data?", finalMessage, .critical) else {
         
             return
         }
@@ -238,16 +256,31 @@ final class SettingsViewService {
             
         } catch {
             handle(error, "WebSnapshot Could Not Be Reset", "Reset WebSnapshot on this Mac", settingsViewState)
+            
+            return
+        }
+
+        if resetOwnerID {
+            do {
+                try librarySyncService.fixedStorageOwnership.resetOwnerID()
+            } catch {
+                let appError = AppError(error)
+                
+                let failure = AppError.system("The local data was reset, but the folder owner ID could not be removed from this Mac’s Keychain.", appError.diagnosticMessage, error)
+                
+                handle(failure, "Folder Owner ID Could Not Be Reset", "Reset folder owner ID", settingsViewState)
+            }
         }
     }
 
-    private static func confirmReset(_ title: String, _ message: String, _ style: NSAlert.Style) -> Bool {
+    private static func confirmReset(_ title: String, _ message: String, _ style: NSAlert.Style, accessoryView: NSView? = nil) -> Bool {
         
         let alert = NSAlert()
 
         alert.messageText = title
         alert.informativeText = message
         alert.alertStyle = style
+        alert.accessoryView = accessoryView
 
         // OK | Cancel
         alert.addButton(withTitle: "OK").keyEquivalent = ""
