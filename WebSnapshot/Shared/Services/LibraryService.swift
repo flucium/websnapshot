@@ -43,6 +43,8 @@ enum LibraryService {
                     directory.stopAccessingSecurityScopedResource()
                 }
             }
+
+            try librarySyncService.fixedStorageOwnership.requireOwnership(of: directory)
             
             try refreshLocations(context, librarySyncService)
             
@@ -102,6 +104,10 @@ enum LibraryService {
             
             return try saveSyncedPDF(data, source.lastPathComponent, context)
         }
+
+        if try LibrarySyncSettings.settings(context)?.storage == .fixed {
+            try librarySyncService.fixedStorageOwnership.requireOwnership(of: directory)
+        }
         
         if source.deletingLastPathComponent().resolvingSymlinksInPath().standardizedFileURL == directory.resolvingSymlinksInPath().standardizedFileURL
         {
@@ -147,6 +153,8 @@ enum LibraryService {
         }
         
         let settings = try LibrarySyncSettings.settings(context)
+
+        try StorageSettingsService.requireFixedOwnership(for: [resolvedURL], settings, librarySyncService)
 
         try (removeFile ?? ((settings?.moveDeletedFilesToTrash ?? true) ? FileIO.moveToTrash : FileIO.delete))(resolvedURL)
         
@@ -233,6 +241,8 @@ enum LibraryService {
             let localFiles = try pdfFiles.compactMap {
                 try localPDFForReset($0)
             }
+
+            try StorageSettingsService.requireFixedOwnership(for: localFiles.map(\.url), storage.first, librarySyncService)
             
             var movedPaths = Set<String>()
 
