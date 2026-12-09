@@ -14,6 +14,12 @@ final class LibrarySyncService: ObservableObject {
 
     private var indexCache = SyncIndexStore.Cache()
 
+    let fixedStorageOwnership: FixedStorageOwnership
+    
+    init(fixedStorageOwnership: FixedStorageOwnership? = nil) {
+        self.fixedStorageOwnership = fixedStorageOwnership ?? .shared
+    }
+
     static func settings(_ context: ModelContext) throws -> StorageSettings? {
         try LibrarySyncSettings.settings(context)
     }
@@ -82,7 +88,7 @@ final class LibrarySyncService: ObservableObject {
             }
             
             else {
-                try await LibrarySyncMigration.disable(context,  localRoot)
+                try await LibrarySyncMigration.disable(context, localRoot, fixedStorageOwnership)
             }
             
         } catch {
@@ -397,7 +403,7 @@ enum LibrarySyncMigration {
         try context.save()
     }
 
-    static func disable(_ context: ModelContext, _ localRoot: URL?) async throws {
+    static func disable(_ context: ModelContext, _ localRoot: URL?, _ fixedStorageOwnership: FixedStorageOwnership) async throws {
         
         guard let setting = try LibrarySyncSettings.settings(context) else {
             return
@@ -414,16 +420,6 @@ enum LibrarySyncMigration {
             }
             
         }
-        
-        let pending = try LibrarySyncRepository.pendingChanges(setting)
-
-        try LibraryService.retrySyncedFileDeletions(context, setting, root)
-
-        let pdfFiles = try LibrarySyncRepository.syncedPDFs(context)
-
-        let deviceID = setting.syncDeviceID ?? UUID()
-
-        let counter = setting.syncCounter
         
         guard let destination = try localRoot ?? LibrarySyncSettings.localStorageURL(setting) else {
             throw AppError.error("Choose a storage folder before turning Sync off.")
@@ -444,12 +440,24 @@ enum LibrarySyncMigration {
         let storage = StorageSettings.Storage(rawValue: setting.previousStorageRawValue ?? "") ?? .flexibility
         
         let destinationBookmark = try storage == .fixed ? URL.securityScopedBookmarkData(destination) : nil
+
+        let ownerID = try storage == .fixed ? fixedStorageOwnership.claim(destination) : nil
+
+        let pending = try LibrarySyncRepository.pendingChanges(setting)
+
+        try LibraryService.retrySyncedFileDeletions(context, setting, root)
+
+        let pdfFiles = try LibrarySyncRepository.syncedPDFs(context)
+
+        let deviceID = setting.syncDeviceID ?? UUID()
+
+        let counter = setting.syncCounter
         
         let importFixedStoragePDFs = storage == .fixed
 
         let (index, urls, localPDFs) = try await Task.detached(priority: .userInitiated) {
             
-            let (index, urls) = try SyncMigration(root: root).prepareDisable(pending, destination, pdfFiles, deviceID, counter)
+            let (index, urls) = try SyncMigration(root: root).prepareDisable(pending, destination, pdfFiles, deviceID, counter, ownerID: ownerID)
             
             let localPDFs = try importFixedStoragePDFs ? SyncMigration.fixedStoragePDFs(destination, excluding: Set(urls.values)) : []
             
@@ -642,7 +650,7 @@ nonisolated struct SyncMigration: Sendable {
         return index
     }
 
-    func prepareDisable(_ pending: SyncIndex, _ localRoot: URL, _ syncLocalPDFFiles: [SyncLocalPDF] = [], _ deviceID: UUID = UUID(), _ counter: Int64 = 0) throws -> (SyncIndex, [UUID: URL]) {
+    func prepareDisable(_ pending: SyncIndex, _ localRoot: URL, _ syncLocalPDFFiles: [SyncLocalPDF] = [], _ deviceID: UUID = UUID(), _ counter: Int64 = 0, ownerID: UUID? = nil) throws -> (SyncIndex, [UUID: URL]) {
         
         try SyncIndexStore(root: root).publish(pending)
         
@@ -658,6 +666,10 @@ nonisolated struct SyncMigration: Sendable {
 
         if !changes.files.isEmpty {
             try SyncIndexStore(root: root).writeSnapshot(index)
+        }
+
+        if let ownerID {
+            try FixedStorageOwnership.requireOwnership(of: localRoot, ownerID: ownerID)
         }
         
         var destinations: [UUID: URL] = [:]
