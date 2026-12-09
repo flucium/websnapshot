@@ -1,4 +1,5 @@
 import Foundation
+import Security
 import SwiftData
 
 
@@ -146,6 +147,35 @@ enum StorageSettingsService {
         return url
     }
 
+    static func requireFixedOwnership(for files: [URL], _ setting: StorageSettings?, _ librarySyncService: LibrarySyncService) throws {
+        
+        guard !files.isEmpty, let setting, !setting.syncEnabled, setting.storage == .fixed else {
+            return
+        }
+
+        let savedDirectory = setting.fixedStoragePath.map {
+            URL(fileURLWithPath: $0, isDirectory: true)
+        }
+        
+        let directory = (try? fixedStorageURL([setting], librarySyncService)) ?? savedDirectory
+
+        guard let directory else {
+            return
+        }
+
+        let path = directory.resolvingSymlinksInPath().standardizedFileURL.path
+        
+        guard files.contains(where: {
+            
+            $0.standardizedFileURL.deletingLastPathComponent().resolvingSymlinksInPath().path == path
+            
+        }) else {
+            return
+        }
+
+        try librarySyncService.fixedStorageOwnership.requireOwnership(of: directory)
+    }
+
     static func title(_ storage: StorageSettings.Storage) -> String {
         switch storage {
         case .fixed:
@@ -194,6 +224,8 @@ enum StorageSettingsService {
         do {
             
             let bookmarkData = try URL.securityScopedBookmarkData(url)
+
+            try librarySyncService.fixedStorageOwnership.claim(url)
 
             let pdfs = try SyncMigration.fixedStoragePDFs(url, excluding: [])
 
@@ -310,6 +342,245 @@ enum StorageSettingsService {
 
     private static func fetch(_ modelContext: ModelContext) throws -> [StorageSettings] {
         try modelContext.fetch(FetchDescriptor<StorageSettings>())
+    }
+}
+
+@MainActor
+final class FixedStorageOwnership {
+    
+    private nonisolated struct Marker: Codable {
+        let version: Int
+        let ownerID: UUID
+    }
+    
+    private let readOwnerID: () throws -> UUID?
+    
+    private let createOwnerID: (UUID) throws -> Bool
+    
+    private let deleteOwnerID: () throws -> Void
+
+    static let shared = FixedStorageOwnership()
+    
+    init(readOwnerID: @escaping () throws -> UUID? = FixedStorageOwnerKeychain.read, createOwnerID: @escaping (UUID) throws -> Bool = FixedStorageOwnerKeychain.create,
+         deleteOwnerID: @escaping () throws -> Void = FixedStorageOwnerKeychain.delete) {
+        
+        self.readOwnerID = readOwnerID
+        self.createOwnerID = createOwnerID
+        self.deleteOwnerID = deleteOwnerID
+        
+    }
+
+    @discardableResult
+    func claim(_ directory: URL) throws -> UUID {
+        let url = Self.markerURL(directory)
+
+        return try SyncFileStore.coordinatedWrite(url) {
+            markerURL in
+            
+            if let owner = try Self.readMarker(at: markerURL)?.ownerID {
+                return try Self.verify(owner, against: readOwnerID())
+            }
+
+            let owner: UUID
+            
+            if let existing = try readOwnerID() {
+                owner = existing
+            } else {
+                
+                let candidate = UUID()
+                
+                if try createOwnerID(candidate) {
+                    owner = candidate
+                } else if let existing = try readOwnerID() {
+                    owner = existing
+                } else {
+                    throw AppError.error("The folder owner ID could not be read. Choose the folder again to retry.")
+                }
+            }
+
+            do {
+                let data = try JSONEncoder().encode(Marker(version: 1, ownerID: owner))
+                
+                try data.write(to: markerURL, options: .withoutOverwriting)
+                
+                return owner
+            } catch let error as CocoaError where error.code == .fileWriteFileExists {
+                return try Self.verify(Self.readMarker(at: markerURL)?.ownerID, against: owner)
+            }
+        }
+    }
+
+    func requireOwnership(of directory: URL) throws {
+        let marker = try Self.readMarker(in: directory)
+        
+        _ = try Self.verify(marker?.ownerID, against: readOwnerID())
+    }
+
+    func resetOwnerID() throws {
+        try deleteOwnerID()
+    }
+
+    nonisolated static func requireOwnership(of directory: URL, ownerID: UUID) throws {
+        _ = try verify(readMarker(in: directory)?.ownerID, against: ownerID)
+    }
+
+    @discardableResult
+    nonisolated static func verify(_ folderOwner: UUID?, against owner: @autoclosure () throws -> UUID?) throws -> UUID {
+        
+        guard let folderOwner else {
+            throw AppError.error("Choose this Fixed folder again in Settings before changing its files.")
+        }
+
+        guard folderOwner == (try owner()) else {
+            throw AppError.error("This folder is assigned to another Mac. Choose a different folder in Settings.")
+        }
+
+        return folderOwner
+    }
+
+    private nonisolated static func markerURL(_ directory: URL) -> URL {
+        directory.appendingPathComponent("sync_off.txt")
+    }
+
+    private nonisolated static func readMarker(in directory: URL) throws -> Marker? {
+        let accessing = directory.startAccessingSecurityScopedResource()
+
+        defer {
+            if accessing {
+                directory.stopAccessingSecurityScopedResource()
+            }
+        }
+
+        let url = markerURL(directory)
+        
+        guard try markerIsPresent(at: url) else {
+            return nil
+        }
+
+        return try SyncFileStore.coordinatedRead(url) {
+            try readMarker(at: $0)
+        }
+    }
+
+    private nonisolated static func markerIsPresent(at url: URL) throws -> Bool {
+        do {
+            _ = try url.resourceValues(forKeys: [.isRegularFileKey])
+            
+            return true
+            
+        } catch where FileIO.isMissingFileError(error) {
+            let placeholder = url.deletingLastPathComponent().appendingPathComponent(".\(url.lastPathComponent).icloud")
+
+            do {
+                
+                _ = try placeholder.resourceValues(forKeys: [.isRegularFileKey])
+                
+            } catch where FileIO.isMissingFileError(error) {
+                return false
+            }
+
+            throw AppError.error("The folder owner file has not downloaded. Wait for iCloud Drive and try again.")
+        }
+    }
+
+    private nonisolated static func readMarker(at url: URL) throws -> Marker? {
+        guard try markerIsPresent(at: url) else {
+            return nil
+        }
+
+        let values = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey, .ubiquitousItemDownloadingStatusKey])
+
+        guard values.ubiquitousItemDownloadingStatus != .notDownloaded else {
+            throw AppError.error("The folder owner file has not downloaded. Wait for iCloud Drive and try again.")
+        }
+
+        guard NSFileVersion.unresolvedConflictVersionsOfItem(at: url)?.isEmpty != false else {
+            throw AppError.error("The folder owner file has conflicting versions. Resolve the conflict before using this folder.")
+        }
+
+        guard values.isRegularFile == true, values.isSymbolicLink != true,
+              let size = values.fileSize, size > 0, size <= 4_096,
+              
+              let marker = try? JSONDecoder().decode(Marker.self, from: Data(contentsOf: url)), marker.version == 1 else {
+            
+            throw AppError.error("The folder owner file is invalid. Choose a different folder in Settings.")
+        }
+
+        return marker
+    }
+}
+
+private nonisolated enum FixedStorageOwnerKeychain {
+    
+    private static var query: [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword,
+         
+         kSecAttrService as String: "flucium.WebSnapshot.fixed-storage",
+         
+         kSecAttrAccount as String: "folder-owner-id",
+         
+         kSecAttrSynchronizable as String: false,
+         
+         kSecUseDataProtectionKeychain as String: true]
+        
+    }
+
+    static func read() throws -> UUID? {
+        var query = query
+        
+        query[kSecReturnData as String] = true
+        query[kSecMatchLimit as String] = kSecMatchLimitOne
+
+        var result: CFTypeRef?
+        
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        
+        if status == errSecItemNotFound {
+            return nil
+        }
+
+        guard status == errSecSuccess else {
+            throw keychainError(status)
+        }
+
+        guard let data = result as? Data, let text = String(data: data, encoding: .utf8), let id = UUID(uuidString: text) else {
+            throw AppError.error("The folder owner ID in the Keychain is invalid.")
+        }
+
+        return id
+    }
+
+    static func create(_ id: UUID) throws -> Bool {
+        
+        var attributes = query
+        
+        attributes[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        attributes[kSecValueData as String] = Data(id.uuidString.utf8)
+
+        let status = SecItemAdd(attributes as CFDictionary, nil)
+        
+        if status == errSecDuplicateItem {
+            return false
+        }
+
+        guard status == errSecSuccess else {
+            throw keychainError(status)
+        }
+
+        return true
+    }
+
+    static func delete() throws {
+        let status = SecItemDelete(query as CFDictionary)
+        guard status == errSecSuccess || status == errSecItemNotFound else {
+            throw keychainError(status)
+        }
+    }
+
+    private static func keychainError(_ status: OSStatus) -> AppError {
+        let message = SecCopyErrorMessageString(status, nil) as String? ?? "Keychain status \(status)"
+        
+        return AppError.system("The folder owner ID could not be accessed in this Mac’s Keychain.", message)
     }
 }
 
