@@ -7,7 +7,8 @@ import XCTest
 
 @MainActor
 final class LibrarySaveTests: XCTestCase {
-    @MainActor private lazy var sync = LibrarySyncService()
+    private let ownerID = UUID()
+    @MainActor private lazy var sync = LibrarySyncService(fixedStorageOwnership: FixedStorageOwnership(readOwnerID: { [ownerID] in ownerID }))
 
     func testFixedStorageSavesAndRegistersWithoutOpeningPanelOrOverwriting() throws {
         let container = try makeContainer()
@@ -40,6 +41,24 @@ final class LibrarySaveTests: XCTestCase {
         XCTAssertEqual(try container.mainContext.fetch(FetchDescriptor<PDFFile>()).count, 2)
     }
 
+    func testAnotherMacCannotChooseAnAssignedFixedFolder() throws {
+        let container = try makeContainer()
+        let directory = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try StorageSettingsService.saveFixedStorage(container.mainContext, directory, sync)
+        let marker = directory.appendingPathComponent("sync_off.txt")
+        let original = try Data(contentsOf: marker)
+
+        let otherContainer = try makeContainer()
+        let otherOwnerID = UUID()
+        let otherSync = LibrarySyncService(fixedStorageOwnership: FixedStorageOwnership(readOwnerID: { otherOwnerID }))
+
+        XCTAssertThrowsError(try StorageSettingsService.saveFixedStorage(otherContainer.mainContext, directory, otherSync))
+        XCTAssertNil(try LibrarySyncService.settings(otherContainer.mainContext))
+        XCTAssertEqual(try Data(contentsOf: marker), original)
+        XCTAssertNoThrow(try StorageSettingsService.saveFixedStorage(container.mainContext, directory, sync))
+    }
+
     func testFlexibilityUsesSelectedDestinationAndRegistersIt() throws {
         let container = try makeContainer()
         let directory = try makeDirectory()
@@ -62,7 +81,7 @@ final class LibrarySaveTests: XCTestCase {
         XCTAssertEqual(try container.mainContext.fetch(FetchDescriptor<PDFFile>()).first?.url, destination)
     }
 
-    func testFixedStorageRecreatesMissingFolderAndRegistersPDF() throws {
+    func testFixedStorageRejectsSaveWhenItsFolderAndOwnerFileAreMissing() throws {
         let container = try makeContainer()
         let directory = try makeDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -73,8 +92,8 @@ final class LibrarySaveTests: XCTestCase {
         try FileManager.default.removeItem(at: storage)
         let document = try makePDF()
 
-        let destination = try XCTUnwrap(
-            LibraryService.savePDF(
+        XCTAssertThrowsError(
+            try LibraryService.savePDF(
                 document.data, URL.pdfFileName("Article", nil),
                 container.mainContext, settings,
                 sync,
@@ -83,13 +102,11 @@ final class LibrarySaveTests: XCTestCase {
                     return nil
                 }))
 
-        XCTAssertEqual(
-            destination.deletingLastPathComponent().resolvingSymlinksInPath(), storage.resolvingSymlinksInPath())
-        XCTAssertEqual(try Data(contentsOf: destination), document.data)
-        XCTAssertEqual(try container.mainContext.fetch(FetchDescriptor<PDFFile>()).first?.url, destination)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: storage.path))
+        XCTAssertTrue(try container.mainContext.fetch(FetchDescriptor<PDFFile>()).isEmpty)
     }
 
-    func testFixedStorageRecreatesMissingParentFoldersAndRegistersPDF() throws {
+    func testFixedStorageRejectsSaveWhenItsParentAndOwnerFileAreMissing() throws {
         let container = try makeContainer()
         let directory = try makeDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -101,15 +118,13 @@ final class LibrarySaveTests: XCTestCase {
         try FileManager.default.removeItem(at: parent)
         let document = try makePDF()
 
-        let destination = try XCTUnwrap(
-            LibraryService.savePDF(
+        XCTAssertThrowsError(
+            try LibraryService.savePDF(
                 document.data, URL.pdfFileName("Article", nil),
                 container.mainContext, settings, sync))
 
-        XCTAssertEqual(
-            destination.deletingLastPathComponent().resolvingSymlinksInPath(), storage.resolvingSymlinksInPath())
-        XCTAssertEqual(try Data(contentsOf: destination), document.data)
-        XCTAssertEqual(try container.mainContext.fetch(FetchDescriptor<PDFFile>()).first?.url, destination)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: parent.path))
+        XCTAssertTrue(try container.mainContext.fetch(FetchDescriptor<PDFFile>()).isEmpty)
     }
 
     func testFixedStorageDoesNotOverwriteFileBlockingMissingFolder() throws {
@@ -134,7 +149,7 @@ final class LibrarySaveTests: XCTestCase {
         XCTAssertTrue(try container.mainContext.fetch(FetchDescriptor<PDFFile>()).isEmpty)
     }
 
-    func testFixedStorageRecreatesFolderAfterMovingToICloudTrash() throws {
+    func testFixedStorageRejectsSaveAfterMovingFolderToICloudTrash() throws {
         let container = try makeContainer()
         let directory = try makeDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -151,22 +166,14 @@ final class LibrarySaveTests: XCTestCase {
         try FileManager.default.moveItem(at: storage, to: trash)
         let document = try makePDF()
 
-        let first = try XCTUnwrap(
-            LibraryService.savePDF(
-                document.data, URL.pdfFileName("Article", nil),
-                container.mainContext, settings, sync))
-        let second = try XCTUnwrap(
-            LibraryService.savePDF(
+        XCTAssertThrowsError(
+            try LibraryService.savePDF(
                 document.data, URL.pdfFileName("Article", nil),
                 container.mainContext, settings, sync))
 
-        XCTAssertEqual(first.deletingLastPathComponent().resolvingSymlinksInPath(), storage.resolvingSymlinksInPath())
-        XCTAssertEqual(second.deletingLastPathComponent().resolvingSymlinksInPath(), storage.resolvingSymlinksInPath())
-        XCTAssertNotEqual(first, second)
-        XCTAssertEqual(try Data(contentsOf: first), document.data)
-        XCTAssertEqual(try Data(contentsOf: second), document.data)
-        XCTAssertEqual(try container.mainContext.fetchCount(FetchDescriptor<PDFFile>()), 2)
-        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: trash.path), ["Article.pdf"])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: storage.path))
+        XCTAssertEqual(try container.mainContext.fetchCount(FetchDescriptor<PDFFile>()), 0)
+        XCTAssertEqual(Set(try FileManager.default.contentsOfDirectory(atPath: trash.path)), ["Article.pdf", "sync_off.txt"])
         XCTAssertEqual(try Data(contentsOf: trash.appendingPathComponent("Article.pdf")), existing)
     }
 

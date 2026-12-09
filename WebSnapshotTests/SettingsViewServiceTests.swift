@@ -7,6 +7,32 @@ import XCTest
 final class SettingsViewServiceTests: XCTestCase {
     @MainActor private lazy var sync = LibrarySyncService()
 
+    func testFixedStorageAcceptsOnlyTheMatchingOwnerID() throws {
+        let owner = UUID()
+
+        XCTAssertEqual(try FixedStorageOwnership.verify(owner, against: owner), owner)
+        XCTAssertThrowsError(try FixedStorageOwnership.verify(owner, against: UUID()))
+        XCTAssertThrowsError(try FixedStorageOwnership.verify(owner, against: nil))
+        XCTAssertThrowsError(try FixedStorageOwnership.verify(nil, against: owner))
+    }
+
+    func testResetFolderOwnerIDOnlyCallsTheDeleteOperation() throws {
+        var deletions = 0
+        let ownership = FixedStorageOwnership(readOwnerID: {
+            XCTFail("Reset must not read or create an owner ID")
+            return nil
+        }, createOwnerID: { _ in
+            XCTFail("Reset must not create an owner ID")
+            return false
+        }, deleteOwnerID: {
+            deletions += 1
+        })
+
+        try ownership.resetOwnerID()
+
+        XCTAssertEqual(deletions, 1)
+    }
+
     func testUnchangedDefaultsDoNotCreateSettingsOrPublish() throws {
         let container = try makeContainer()
         let context = container.mainContext

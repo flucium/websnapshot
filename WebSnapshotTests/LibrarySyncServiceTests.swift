@@ -7,7 +7,8 @@ import XCTest
 
 @MainActor
 final class LibrarySyncServiceTests: XCTestCase {
-    @MainActor private lazy var sync = LibrarySyncService()
+    private let ownerID = UUID()
+    @MainActor private lazy var sync = LibrarySyncService(fixedStorageOwnership: FixedStorageOwnership(readOwnerID: { [ownerID] in ownerID }))
 
     func testFailedMigrationPublishesOnlyToOwningService() async throws {
         let directory = try temporaryDirectory()
@@ -167,7 +168,7 @@ final class LibrarySyncServiceTests: XCTestCase {
             try FileManager.default.createDirectory(at: fixed, withIntermediateDirectories: true)
             let container = try makeContainer()
             let context = container.mainContext
-            let service = LibrarySyncService()
+            let service = LibrarySyncService(fixedStorageOwnership: sync.fixedStorageOwnership)
             try StorageSettingsService.saveFixedStorage(context, fixed, service)
             try await service.setEnabled(true, context, drive: makeDrive(directory))
             let cloudPDF = try XCTUnwrap(LibraryService.savePDF(Data("fixture".utf8), "Saved.pdf", context, [], service))
@@ -199,7 +200,7 @@ final class LibrarySyncServiceTests: XCTestCase {
             XCTAssertEqual(try context.fetch(FetchDescriptor<PDFFile>()).first?.url, replacement.appendingPathComponent("Saved.pdf"))
             XCTAssertEqual(try Data(contentsOf: cloudPDF), Data("fixture".utf8))
             if !invalidBookmark {
-                XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: trash.path), [])
+                XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: trash.path), ["sync_off.txt"])
             }
         }
     }
