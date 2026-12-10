@@ -236,7 +236,7 @@ struct LibraryView:View {
                     Button("Export PDF…") {
                         
                         if let selectedPDF {
-                            LibraryViewService.exportPDF(libraryViewState, selectedPDF)
+                            LibraryViewService.exportPDF(libraryViewState, selectedPDF, modelContext, librarySyncService)
                         }
                         
                     }
@@ -678,7 +678,7 @@ struct LibraryView:View {
         }
 
         Button("Export PDF…") {
-            LibraryViewService.exportPDF(libraryViewState, pdfFile)
+            LibraryViewService.exportPDF(libraryViewState, pdfFile, modelContext, librarySyncService)
         }
 
         Button("Copy File Path") {
@@ -741,7 +741,7 @@ struct LibraryView:View {
                     
                     // <Export, Edit Tags, Delete Buttons>
                     Button("Export PDF…") {
-                        LibraryViewService.exportPDF(libraryViewState, selectedPDFFile)
+                        LibraryViewService.exportPDF(libraryViewState, selectedPDFFile, modelContext, librarySyncService)
                     }
 
                     Button("Edit Tags") {
