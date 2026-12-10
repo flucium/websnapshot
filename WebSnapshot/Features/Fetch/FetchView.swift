@@ -10,8 +10,6 @@ struct FetchView: View {
     
     @StateObject private var fetchViewState = FetchViewState()
 
-    @Query private var storageSettings: [StorageSettings]
-
     var body: some View {
         VStack{
             
@@ -56,7 +54,7 @@ struct FetchView: View {
             })
             
             Button("Save", action: {
-                FetchViewService.saveWebPage(fetchViewState,modelContext,storageSettings,  librarySyncService)
+                FetchViewService.saveWebPage(fetchViewState,modelContext, librarySyncService)
             })
             .disabled(fetchViewState.isSaving || fetchViewState.webPage.isLoading)
             // </Load, Clear, Save Buttons>
@@ -65,8 +63,9 @@ struct FetchView: View {
             appError in
             
             AlertModal.show(fetchViewState.failedOperation?.errorTitle ?? "Operation Could Not Be Completed",appError) {
-                FetchViewService.retryFailedOperation(fetchViewState, modelContext, storageSettings, librarySyncService)
+                FetchViewService.retryFailedOperation(fetchViewState, modelContext, librarySyncService)
             }
+            
         }
         .padding()
     }
