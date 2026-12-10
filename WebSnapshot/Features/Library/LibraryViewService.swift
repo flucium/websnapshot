@@ -180,7 +180,7 @@ final class LibraryViewService {
         libraryViewState.appError = .error("\(result)\n\n\(messages)")
     }
 
-    static func exportPDF(_ libraryViewState: LibraryViewState, _ pdfFile: PDFFile) {
+    static func exportPDF(_ libraryViewState: LibraryViewState, _ pdfFile: PDFFile, _ modelContext: ModelContext, _ librarySyncService: LibrarySyncService) {
 
         let sourceURL = pdfFile.resolvedURL
 
@@ -189,6 +189,10 @@ final class LibraryViewService {
         }
 
         do {
+            let settings = try LibrarySyncSettings.settings(modelContext)
+
+            try StorageSettingsService.requireFixedOwnership(for: [destinationURL], settings, librarySyncService)
+
             try LibraryService.exportPDF(sourceURL,  destinationURL)
 
             libraryViewState.appError = nil
