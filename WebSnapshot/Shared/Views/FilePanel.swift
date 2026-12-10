@@ -84,5 +84,20 @@ func savePanel(_ fileName: String) -> URL? {
     
     panel.directoryURL = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
     
-    return panel.runModal() == .OK ? panel.url : nil
+    while !Task.isCancelled, panel.runModal() == .OK, let destination = panel.url {
+        
+        guard FileIO.exists(destination) else {
+            return destination
+        }
+
+        let directory = destination.deletingLastPathComponent()
+
+        panel.directoryURL = directory
+        
+        panel.nameFieldStringValue = PDFFileStore.availableURL(directory, destination.lastPathComponent).lastPathComponent
+        
+        panel.message = "A file already uses that name. Choose a name for the new version."
+    }
+
+    return nil
 }
