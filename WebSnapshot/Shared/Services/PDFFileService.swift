@@ -3,7 +3,7 @@ import SwiftData
 
 @MainActor
 enum PDFFileService {
-    static func register(_ context: ModelContext, _ url: URL, _ sourceURL: URL? = nil, _ displayFileName: String? = nil) throws {
+    static func register(_ context: ModelContext, _ url: URL, _ sourceURL: URL? = nil, _ displayFileName: String? = nil, allowsReplacingExisting: Bool = true) throws {
        
         let bookmark = try URL.securityScopedBookmarkData(url)
         
@@ -15,6 +15,10 @@ enum PDFFileService {
         if let pdfFile = entries.first(where: {
             normalizedURL($0.url) == normalizedURL(url)
         }) {
+            
+            guard allowsReplacingExisting else {
+                throw AppError.error("Choose a different name to save this PDF as a new version.")
+            }
         
             pdfFile.bookmarkData = bookmark
             
