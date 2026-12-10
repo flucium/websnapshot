@@ -149,7 +149,7 @@ enum StorageSettingsService {
 
     static func requireFixedOwnership(for files: [URL], _ setting: StorageSettings?, _ librarySyncService: LibrarySyncService) throws {
         
-        guard !files.isEmpty, let setting, !setting.syncEnabled, setting.storage == .fixed else {
+        guard !files.isEmpty, let setting, !setting.syncEnabled else {
             return
         }
 
@@ -163,11 +163,13 @@ enum StorageSettingsService {
             return
         }
 
-        let path = directory.resolvingSymlinksInPath().standardizedFileURL.path
+        let path = directory.resolvingSymlinksInPath().standardizedFileURL.pathComponents
         
         guard files.contains(where: {
             
-            $0.standardizedFileURL.deletingLastPathComponent().resolvingSymlinksInPath().path == path
+            let parent = $0.deletingLastPathComponent().resolvingSymlinksInPath().standardizedFileURL
+
+            return parent.pathComponents.starts(with: path)
             
         }) else {
             return
@@ -254,11 +256,15 @@ enum StorageSettingsService {
 
     static func load(_ modelContext: ModelContext) throws -> StorageSettings {
         do {
+            
             let settings = try fetch(modelContext)
 
             return settings.first ?? StorageSettings(.flexibility)
+            
         } catch let error as AppError {
+            
             throw error
+            
         } catch {
             throw AppError.system("The storage setting could not be loaded.",error.localizedDescription,error)
         }
@@ -433,7 +439,7 @@ final class FixedStorageOwnership {
         }
 
         guard folderOwner == (try owner()) else {
-            throw AppError.error("This folder is assigned to another Mac. Choose a different folder in Settings.")
+            throw AppError.error("This folder is assigned to another Mac. Choose a different folder.")
         }
 
         return folderOwner
