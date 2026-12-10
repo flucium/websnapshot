@@ -34,7 +34,8 @@ enum PDFFileStore {
         return destination
     }
 
-    static func write(_ data: Data, to destination: URL, register: (URL) throws -> Void = { _ in } ) throws {
+    static func write(_ data: Data, to destination: URL, allowsReplacingExisting: Bool = true, register: (URL) throws -> Void = { _ in } ) throws {
+        
         let accessing = destination.startAccessingSecurityScopedResource()
         
         defer {
@@ -43,9 +44,15 @@ enum PDFFileStore {
             }
         }
         
-        let previousData = try FileIO.exists(destination) ? Data(contentsOf: destination) : nil
-        
-        try data.write(to: destination, options: .atomic)
+        let exists = FileIO.exists(destination)
+
+        guard allowsReplacingExisting || !exists else {
+            throw AppError.error("Choose a different name to save this PDF as a new version.")
+        }
+
+        let previousData = try exists ? Data(contentsOf: destination) : nil
+
+        try data.write(to: destination, options: allowsReplacingExisting ? .atomic : .withoutOverwriting)
         
         do {
             try register(destination)
