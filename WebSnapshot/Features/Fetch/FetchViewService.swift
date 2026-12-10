@@ -52,7 +52,7 @@ final class FetchViewService {
         }
     }
 
-    static func saveWebPage(_ fetchViewState: FetchViewState,_ modelContext: ModelContext,_ storageSettings: [StorageSettings], _ librarySyncService: LibrarySyncService) {
+    static func saveWebPage(_ fetchViewState: FetchViewState,_ modelContext: ModelContext, _ librarySyncService: LibrarySyncService) {
         
         guard let requestID = fetchViewState.beginSave() else {
             return
@@ -86,6 +86,8 @@ final class FetchViewService {
                 
                 let sourceURL = page.url
 
+                let storageSettings = try modelContext.fetch(FetchDescriptor<StorageSettings>())
+
                 guard try LibraryService.savePDF(document.data, URL.pdfFileName(page.title, sourceURL), modelContext, storageSettings, librarySyncService, sourceURL: sourceURL, chooseDestination: {
                     
                     name in
@@ -111,7 +113,7 @@ final class FetchViewService {
         }
     }
 
-    static func retryFailedOperation( _ fetchViewState: FetchViewState, _ modelContext: ModelContext, _ storageSettings: [StorageSettings], _ librarySyncService: LibrarySyncService ) {
+    static func retryFailedOperation( _ fetchViewState: FetchViewState, _ modelContext: ModelContext, _ librarySyncService: LibrarySyncService ) {
         
         switch fetchViewState.failedOperation {
             
@@ -119,7 +121,7 @@ final class FetchViewService {
             loadWebPage(fetchViewState)
             
         case .save:
-            saveWebPage(fetchViewState, modelContext, storageSettings,  librarySyncService)
+            saveWebPage(fetchViewState, modelContext, librarySyncService)
             
         case nil:
             break
