@@ -21,12 +21,14 @@ enum LibraryService {
                 return nil
             }
             
+            try StorageSettingsService.requireFixedOwnership(for: [destination], storageSettings.first, librarySyncService)
+
             try refreshLocations(context,  librarySyncService)
 
             let selectedFileName = sourceURL == nil ? nil : destination.lastPathComponent
             
-            try PDFFileStore.write(data, to: destination) {
-                try registerPDF(context, $0, librarySyncService, sourceURL: sourceURL, displayFileName: selectedFileName)
+            try PDFFileStore.write(data, to: destination, allowsReplacingExisting: false) {
+                try registerPDF(context, $0, librarySyncService, sourceURL: sourceURL, displayFileName: selectedFileName, allowsReplacingExisting: false)
             }
             
             return destination
@@ -56,7 +58,7 @@ enum LibraryService {
         
     }
 
-    static func registerPDF(_ context: ModelContext, _ url: URL, _ librarySyncService: LibrarySyncService, sourceURL: URL? = nil, displayFileName: String? = nil) throws {
+    static func registerPDF(_ context: ModelContext, _ url: URL, _ librarySyncService: LibrarySyncService, sourceURL: URL? = nil, displayFileName: String? = nil, allowsReplacingExisting: Bool = true) throws {
         
         try librarySyncService.requireReady()
         
@@ -65,7 +67,7 @@ enum LibraryService {
             if LibrarySyncService.isEnabled(context) {
                 try registerSyncedPDF(url, context, sourceURL: sourceURL, displayFileName: displayFileName)
             } else {
-                try PDFFileService.register(context, url, sourceURL, displayFileName)
+                try PDFFileService.register(context, url, sourceURL, displayFileName, allowsReplacingExisting: allowsReplacingExisting)
             }
             
             return true
@@ -105,12 +107,24 @@ enum LibraryService {
             return try saveSyncedPDF(data, source.lastPathComponent, context)
         }
 
-        if try LibrarySyncSettings.settings(context)?.storage == .fixed {
+        let settings = try LibrarySyncSettings.settings(context)
+
+        let sourceDirectory = source.deletingLastPathComponent().resolvingSymlinksInPath().standardizedFileURL
+
+        let destinationDirectory = directory.resolvingSymlinksInPath().standardizedFileURL
+
+        if settings?.storage == .fixed {
+            
             try librarySyncService.fixedStorageOwnership.requireOwnership(of: directory)
+            
+        } else if sourceDirectory != destinationDirectory {
+            
+            let destination = directory.appendingPathComponent(source.lastPathComponent)
+
+            try StorageSettingsService.requireFixedOwnership(for: [destination], settings, librarySyncService)
         }
         
-        if source.deletingLastPathComponent().resolvingSymlinksInPath().standardizedFileURL == directory.resolvingSymlinksInPath().standardizedFileURL
-        {
+        if sourceDirectory == destinationDirectory {
             try registerPDF(context, source, librarySyncService)
             
             return source
@@ -128,6 +142,7 @@ enum LibraryService {
     }
 
     nonisolated static func isImportablePDF(_ url: URL) -> Bool {
+        
         guard url.pathExtension.lowercased() == "pdf", let document = PDFDocument(url: url) else {
             return false
         }
