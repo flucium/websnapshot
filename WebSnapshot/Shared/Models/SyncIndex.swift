@@ -112,6 +112,29 @@ nonisolated struct SyncPDFTags: Codable, Equatable, Sendable {
     }
 }
 
+nonisolated struct SyncPDFMetadata: Codable, Equatable, Sendable {
+    
+    var sourceURL: URL?
+    
+    var displayFileName: String?
+    
+    var stamp: SyncStamp
+    
+    init?(_ sourceURL: URL?, _ displayFileName: String?, _ stamp: SyncStamp) {
+        
+        guard sourceURL != nil || displayFileName != nil else {
+            return nil
+        }
+        
+        self.sourceURL = sourceURL
+        
+        self.displayFileName = displayFileName
+        
+        self.stamp = stamp
+    }
+    
+}
+
 nonisolated struct SyncPDFRecord: Codable, Equatable, Sendable {
     var id: UUID
 
@@ -120,6 +143,14 @@ nonisolated struct SyncPDFRecord: Codable, Equatable, Sendable {
     var tags: SyncPDFTags?
 
     var deleted: SyncStamp?
+    
+    var metadata: SyncPDFMetadata? = nil
+    
+    var stamps: [SyncStamp] {
+        [location?.stamp, tags?.stamp, deleted, metadata?.stamp].compactMap {
+            $0
+        }
+    }
 
     var isDeleted: Bool {
         deleted != nil
@@ -143,6 +174,10 @@ nonisolated struct SyncPDFRecord: Codable, Equatable, Sendable {
         if let value = other.deleted, result.deleted == nil || value > result.deleted! {
             result.deleted = value
         }
+        
+        if let value = other.metadata, result.metadata == nil || value.stamp > result.metadata!.stamp {
+            result.metadata = value
+        }
 
         return result
     }
@@ -154,14 +189,7 @@ nonisolated struct SyncIndex: Codable, Equatable, Sendable {
     var files: [SyncPDFRecord] = []
 
     var counter: Int64 {
-        files.flatMap {
-
-            [$0.location?.stamp.counter, $0.tags?.stamp.counter, $0.deleted?.counter]
-
-        }
-        .compactMap {
-            $0
-        }.max() ?? 0
+        files.flatMap(\.stamps).map(\.counter).max() ?? 0
     }
 
     func merging(_ other: Self) -> Self {
@@ -197,14 +225,7 @@ nonisolated struct SyncIndex: Codable, Equatable, Sendable {
         }
 
         let stamps = index.files.flatMap {
-
-            record in
-
-            [record.location?.stamp, record.tags?.stamp, record.deleted].compactMap {
-                
-                $0
-                
-            } + (record.tags?.changes.map(\.stamp) ?? [])
+            $0.stamps + ($0.tags?.changes.map(\.stamp) ?? [])
         }
 
         guard
@@ -249,4 +270,8 @@ nonisolated struct SyncLocalPDF: Sendable {
     var baselineTags: [String]? = nil
 
     var relativePath: String? = nil
+    
+    var sourceURL: URL? = nil
+    
+    var displayFileName: String? = nil
 }
