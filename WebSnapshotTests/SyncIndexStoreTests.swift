@@ -27,6 +27,22 @@ nonisolated final class SyncIndexStoreTests: XCTestCase {
         XCTAssertEqual(index.merging(index), index)
     }
 
+    func testMetadataOnlyChangeMergesWithLegacyLocation() throws {
+        let id = UUID()
+        let legacy = SyncIndex(files: [record(id, counter: 1)])
+        let decoded = try SyncIndex.decode(legacy.encoded())
+        let url = try XCTUnwrap(URL(string: "https://example.com/article"))
+        let metadata = try XCTUnwrap(SyncPDFMetadata(url, "Article.pdf", stamp(2)))
+        let change = SyncIndex(files: [SyncPDFRecord(id: id, location: nil, tags: nil, deleted: nil, metadata: metadata)])
+        let merged = decoded.merging(try SyncIndex.decode(change.encoded()))
+        
+        XCTAssertNil(decoded.files.first?.metadata)
+        XCTAssertEqual(change.counter, 2)
+        XCTAssertEqual(merged.files.first?.metadata, metadata)
+        XCTAssertEqual(merged.files.first?.location, legacy.files.first?.location)
+        XCTAssertEqual(change.merging(decoded), merged)
+    }
+    
     func testImmutableChangesRecoverBothDevicesAfterSnapshotOverwrite() throws {
         try withDirectory { directory in
             let store = SyncIndexStore(root: directory)

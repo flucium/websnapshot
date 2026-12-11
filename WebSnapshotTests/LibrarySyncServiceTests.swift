@@ -94,7 +94,7 @@ final class LibrarySyncServiceTests: XCTestCase {
         let destination = directory.appendingPathComponent("Local")
         try await sync.setEnabled(false, context, localRoot: destination)
 
-        XCTAssertFalse(LibrarySyncService.isEnabled(context))
+        XCTAssertFalse(try LibrarySyncService.isEnabled(context))
         XCTAssertEqual(pdf.url, destination.appendingPathComponent("After.pdf"))
         XCTAssertEqual(try Data(contentsOf: pdf.resolveURL()), data)
         XCTAssertEqual(try Data(contentsOf: renamed), data)
@@ -241,7 +241,7 @@ final class LibrarySyncServiceTests: XCTestCase {
 
         try await sync.setEnabled(true, context, drive: drive)
         let id = try XCTUnwrap(pdf.libraryID)
-        XCTAssertTrue(LibrarySyncService.isEnabled(context))
+        XCTAssertTrue(try LibrarySyncService.isEnabled(context))
         XCTAssertEqual(StorageSettingsService.storage(try context.fetch(FetchDescriptor<StorageSettings>())), .fixed)
         XCTAssertEqual(pdf.addedAt, added)
         XCTAssertEqual(Set(pdf.tags.map(\.name)), ["Article", "Research"])
@@ -252,7 +252,7 @@ final class LibrarySyncServiceTests: XCTestCase {
         XCTAssertThrowsError(try StorageSettingsService.saveFixedStorage(context, directory, sync))
 
         try await sync.setEnabled(false, context)
-        XCTAssertFalse(LibrarySyncService.isEnabled(context))
+        XCTAssertFalse(try LibrarySyncService.isEnabled(context))
         XCTAssertNil(pdf.syncRelativePath)
         XCTAssertEqual(pdf.url.deletingLastPathComponent().resolvingSymlinksInPath(), directory.resolvingSymlinksInPath())
         XCTAssertEqual(pdf.url.resolvingSymlinksInPath(), source.resolvingSymlinksInPath())
@@ -453,7 +453,7 @@ final class LibrarySyncServiceTests: XCTestCase {
 
         XCTAssertTrue(succeeded)
         XCTAssertNil(state.appError)
-        XCTAssertFalse(LibrarySyncService.isEnabled(context))
+        XCTAssertFalse(try LibrarySyncService.isEnabled(context))
         XCTAssertEqual(pdf.url.resolvingSymlinksInPath(), directory.appendingPathComponent("Saved.pdf").resolvingSymlinksInPath())
         XCTAssertEqual(try Data(contentsOf: pdf.resolveURL()), Data("saved while syncing".utf8))
         XCTAssertEqual(pdf.tags.map(\.name), ["Keep"])
@@ -510,7 +510,7 @@ final class LibrarySyncServiceTests: XCTestCase {
 
         XCTAssertTrue(succeeded)
         XCTAssertNil(state.appError)
-        XCTAssertFalse(LibrarySyncService.isEnabled(context))
+        XCTAssertFalse(try LibrarySyncService.isEnabled(context))
         let files = try context.fetch(FetchDescriptor<PDFFile>())
         XCTAssertEqual(Set(files.map { $0.url.resolvingSymlinksInPath().standardizedFileURL }), Set([original, imported].map { $0.resolvingSymlinksInPath().standardizedFileURL }))
         XCTAssertEqual(pdf.libraryID, id)
@@ -605,7 +605,7 @@ final class LibrarySyncServiceTests: XCTestCase {
         XCTAssertTrue(succeeded)
         XCTAssertEqual(prompts, 1)
         XCTAssertNil(state.appError)
-        XCTAssertFalse(LibrarySyncService.isEnabled(context))
+        XCTAssertFalse(try LibrarySyncService.isEnabled(context))
         let pdf = try XCTUnwrap(context.fetch(FetchDescriptor<PDFFile>()).first)
         XCTAssertEqual(pdf.url, destination.appendingPathComponent("Saved.pdf"))
         XCTAssertEqual(try Data(contentsOf: pdf.resolveURL()), Data("fixture".utf8))
@@ -695,7 +695,7 @@ final class LibrarySyncServiceTests: XCTestCase {
 
         XCTAssertFalse(succeeded)
         XCTAssertNotNil(state.appError)
-        XCTAssertTrue(LibrarySyncService.isEnabled(context))
+        XCTAssertTrue(try LibrarySyncService.isEnabled(context))
         let pdf = try XCTUnwrap(context.fetch(FetchDescriptor<PDFFile>()).first)
         XCTAssertEqual(pdf.url, cloudPDF)
         XCTAssertNotNil(pdf.syncRelativePath)
@@ -716,7 +716,7 @@ final class LibrarySyncServiceTests: XCTestCase {
                                                            drive: drive)
             XCTFail("Missing PDFs must not silently disappear during migration")
         } catch {}
-        XCTAssertFalse(LibrarySyncService.isEnabled(container.mainContext))
+        XCTAssertFalse(try LibrarySyncService.isEnabled(container.mainContext))
         XCTAssertEqual(try container.mainContext.fetchCount(FetchDescriptor<PDFFile>()), 1)
         XCTAssertNil(pdf.syncRelativePath)
         XCTAssertFalse(sync.librarySyncState.isSwitching)
@@ -743,7 +743,7 @@ final class LibrarySyncServiceTests: XCTestCase {
         } catch {
             XCTAssertEqual(error as? SyncStoreError, .unavailableFile)
         }
-        XCTAssertTrue(LibrarySyncService.isEnabled(context))
+        XCTAssertTrue(try LibrarySyncService.isEnabled(context))
         XCTAssertEqual(try LibrarySyncService.settings(context)?.storage, .fixed)
         XCTAssertEqual(try LibrarySyncService.settings(context)?.fixedStoragePath, cloud.path)
         XCTAssertNotNil(pdf.syncRelativePath)
@@ -802,7 +802,7 @@ final class LibrarySyncServiceTests: XCTestCase {
         try LibraryService.registerPDF(container.mainContext, url, sync)
         let pdf = try XCTUnwrap(container.mainContext.fetch(FetchDescriptor<PDFFile>()).first)
         try LibraryService.replaceTags(["Local"], pdf, container.mainContext, sync)
-        XCTAssertFalse(LibrarySyncService.isEnabled(container.mainContext))
+        XCTAssertFalse(try LibrarySyncService.isEnabled(container.mainContext))
         XCTAssertNil(pdf.syncRelativePath)
         XCTAssertFalse(FileManager.default.fileExists(atPath: directory.appendingPathComponent("index.json").path))
         try FileManager.default.removeItem(at: url)

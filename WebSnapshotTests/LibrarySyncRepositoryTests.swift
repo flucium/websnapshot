@@ -5,6 +5,44 @@ import XCTest
 
 @MainActor
 final class LibrarySyncRepositoryTests: XCTestCase {
+    func testMissingSyncSettingsDoesNotRemoveSyncedPDFs() throws {
+        let container = try makeContainer()
+        let context = container.mainContext
+        let sync = LibrarySyncService()
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let pdf = PDFFile(url)
+        context.insert(pdf)
+        
+        XCTAssertFalse(try LibrarySyncService.isEnabled(context))
+        
+        pdf.syncRelativePath = "PDFs/fixture.pdf"
+        try context.save()
+        
+        XCTAssertThrowsError(try LibraryService.deleteMissingFiles(context, [pdf], sync, [pdf.persistentModelID]))
+        XCTAssertFalse(pdf.isDeleted)
+    }
+    
+    func testSyncedMetadataGroupsVersionsAndSurvivesLegacyRecords() throws {
+        let container = try makeContainer()
+        let context = container.mainContext
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let url = try XCTUnwrap(URL(string: "https://example.com/article"))
+        let legacy = SyncIndex(files: [record([]), record([])])
+        var updated = legacy
+        
+        for index in updated.files.indices {
+            let stamp = try XCTUnwrap(updated.files[index].location?.stamp)
+            updated.files[index].metadata = SyncPDFMetadata(url, "Article.pdf", stamp)
+        }
+        
+        try LibrarySyncRepository.apply(SyncIndex.decode(updated.encoded()), context, root)
+        try LibrarySyncRepository.apply(legacy, context, root)
+        
+        let files = try context.fetch(FetchDescriptor<PDFFile>())
+        XCTAssertEqual(SnapshotHistoryService.groups(files).map(\.count), [2])
+        XCTAssertTrue(files.allSatisfy { $0.sourceURL == url && $0.displayFileName == "Article.pdf" })
+    }
+    
     func testSyncedPDFsShareNormalizedTags() throws {
         let container = try makeContainer()
         let context = container.mainContext
