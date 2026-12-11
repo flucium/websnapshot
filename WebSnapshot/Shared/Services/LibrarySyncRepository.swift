@@ -12,39 +12,87 @@ enum LibrarySyncRepository {
                 return nil
             }
 
-            return SyncLocalPDF(id: id, url: (try? pdfFile.resolveURL()) ?? pdfFile.url, addedAt: pdfFile.addedAt, tagNames: [], sharedHash: pdfFile.syncContentHash, relativePath: path)
+            return SyncLocalPDF(id: id, url: (try? pdfFile.resolveURL()) ?? pdfFile.url, addedAt: pdfFile.addedAt, tagNames: [], sharedHash: pdfFile.syncContentHash, relativePath: path, sourceURL: pdfFile.sourceURL, displayFileName: pdfFile.displayFileName)
             
         }
     }
 
-    static func updateLocation(_ pdfFile: PDFFile, _ url: URL, _ path: String, _ hash: String, _ storageSettings: StorageSettings) throws {
+    static func updateLocation(_ pdfFile: PDFFile, _ url: URL, _ path: String, _ hash: String, _ storageSettings: StorageSettings, _ context: ModelContext) throws {
         
         guard let id = pdfFile.libraryID else {
             throw SyncStoreError.invalidIndex
         }
 
-        if pdfFile.syncRelativePath != path || pdfFile.syncContentHash != hash {
-            let location = SyncPDFLocation(relativePath: path, contentHash: hash, addedAt: pdfFile.addedAt, stamp: try nextStamp(storageSettings))
-
-            try enqueue(SyncPDFRecord(id: id, location: location, tags: nil, deleted: nil), storageSettings)
-
-            if pdfFile.syncContentHash != hash {
-                
-                pdfFile.searchableText = nil
-            
-                pdfFile.contentFingerprint = nil
-            }
-
-            pdfFile.url = url
-            
-            pdfFile.syncRelativePath = path
-            
-            pdfFile.syncContentHash = hash
-            
-            pdfFile.syncBaselineContentHash = hash
+        let bookmark = try URL.securityScopedBookmarkData(url)
+        
+        let changedLocation = pdfFile.syncRelativePath != path || pdfFile.syncContentHash != hash
+        
+        guard changedLocation || pdfFile.bookmarkData != bookmark else {
+            return
         }
-
-        pdfFile.bookmarkData = try URL.securityScopedBookmarkData(url)
+        
+        let hadChanges = context.hasChanges
+        
+        let previous = (url: pdfFile.url, relativePath: pdfFile.syncRelativePath, hash: pdfFile.syncContentHash, baselineHash: pdfFile.syncBaselineContentHash, bookmark: pdfFile.bookmarkData, text: pdfFile.searchableText, fingerprint: pdfFile.contentFingerprint)
+        
+        let previousSync = (deviceID: storageSettings.syncDeviceID, counter: storageSettings.syncCounter, pendingChanges: storageSettings.pendingSyncChanges)
+        
+        do {
+            if changedLocation {
+                
+                let location = SyncPDFLocation(relativePath: path, contentHash: hash, addedAt: pdfFile.addedAt, stamp: try nextStamp(storageSettings))
+                
+                try enqueue(SyncPDFRecord(id: id, location: location, tags: nil, deleted: nil), storageSettings)
+                
+                if pdfFile.syncContentHash != hash {
+                    pdfFile.searchableText = nil
+                    
+                    pdfFile.contentFingerprint = nil
+                }
+                
+                pdfFile.url = url
+                
+                pdfFile.syncRelativePath = path
+                
+                pdfFile.syncContentHash = hash
+                
+                pdfFile.syncBaselineContentHash = hash
+            }
+            
+            pdfFile.bookmarkData = bookmark
+            
+            try context.save()
+            
+        } catch {
+            
+            if hadChanges {
+            
+                pdfFile.url = previous.url
+                
+                pdfFile.syncRelativePath = previous.relativePath
+                
+                pdfFile.syncContentHash = previous.hash
+                
+                pdfFile.syncBaselineContentHash = previous.baselineHash
+                
+                pdfFile.bookmarkData = previous.bookmark
+                
+                pdfFile.searchableText = previous.text
+                
+                pdfFile.contentFingerprint = previous.fingerprint
+                
+                storageSettings.syncDeviceID = previousSync.deviceID
+               
+                storageSettings.syncCounter = previousSync.counter
+                
+                storageSettings.pendingSyncChanges = previousSync.pendingChanges
+                
+            } else {
+                context.rollback()
+            }
+            
+            throw error
+        }
     }
 
     static func localPDFs(_ pdfFiles: [PDFFile]) throws -> [SyncLocalPDF] {
@@ -55,7 +103,7 @@ enum LibrarySyncRepository {
                 
                 try JSONDecoder().decode([String].self, from: $0)
                 
-            })
+            }, sourceURL: pdfFile.sourceURL, displayFileName: pdfFile.displayFileName)
             
         }
     }
@@ -103,7 +151,9 @@ enum LibrarySyncRepository {
         
         let stamp = try nextStamp(storageSettings)
         
-        let record = SyncPDFRecord( id: pdfFile.libraryID!, location: SyncPDFLocation(relativePath: path, contentHash: pdfFile.syncContentHash!, addedAt: pdfFile.addedAt, stamp: stamp ), tags: SyncPDFTags(PDFTagService.tagNames(pdfFile.tags), stamp), deleted: nil)
+        let metadata = SyncPDFMetadata(pdfFile.sourceURL, pdfFile.displayFileName, stamp)
+        
+        let record = SyncPDFRecord( id: pdfFile.libraryID!, location: SyncPDFLocation(relativePath: path, contentHash: pdfFile.syncContentHash!, addedAt: pdfFile.addedAt, stamp: stamp ), tags: SyncPDFTags(PDFTagService.tagNames(pdfFile.tags), stamp), deleted: nil, metadata: metadata)
         
         try enqueue(record, storageSettings)
         
@@ -210,6 +260,14 @@ enum LibrarySyncRepository {
             pdfFile.libraryID = record.id
 
             pdfFile.addedAt = location.addedAt
+            
+            if let sourceURL = record.metadata?.sourceURL, pdfFile.sourceURL != sourceURL {
+                pdfFile.sourceURL = sourceURL
+            }
+            
+            if let displayFileName = record.metadata?.displayFileName, pdfFile.displayFileName != displayFileName {
+                pdfFile.displayFileName = displayFileName
+            }
 
             pdfFile.syncRelativePath = localURLs == nil ? location.relativePath : nil
 
