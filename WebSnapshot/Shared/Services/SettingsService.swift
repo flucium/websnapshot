@@ -188,9 +188,10 @@ enum StorageSettingsService {
     }
 
     static func save(_ modelContext: ModelContext,_ storage: StorageSettings.Storage, _ librarySyncService: LibrarySyncService) throws {
+        
         try librarySyncService.requireReady()
         
-        if LibrarySyncService.isEnabled(modelContext), storage != .fixed {
+        if try LibrarySyncService.isEnabled(modelContext), storage != .fixed {
         
             throw AppError.error("Storage is fixed to iCloud Drive/websnapshot while Sync is on.")
         
@@ -211,7 +212,7 @@ enum StorageSettingsService {
         
         try librarySyncService.requireReady()
         
-        if LibrarySyncService.isEnabled(modelContext) {
+        if try LibrarySyncService.isEnabled(modelContext) {
             throw AppError.error("The storage folder cannot be changed while Sync is on.")
         }
 
@@ -299,7 +300,7 @@ enum StorageSettingsService {
     static func reset(_ modelContext: ModelContext, _ librarySyncService: LibrarySyncService) throws {
         try librarySyncService.requireReady()
         
-        if LibrarySyncService.isEnabled(modelContext) {
+        if try LibrarySyncService.isEnabled(modelContext) {
             throw AppError.error("Turn off Sync before resetting Storage.")
         }
         
@@ -605,19 +606,42 @@ private nonisolated enum FixedStorageOwnerKeychain {
 
 @MainActor
 enum LibrarySyncSettings {
-    static func settings(_ context: ModelContext) throws -> StorageSettings? {
     
+    static func settings(_ context: ModelContext, checkForSyncedPDFs: Bool = true) throws -> StorageSettings? {
+        
         guard context.container.schema.entities.contains(where: {
             $0.name == "StorageSettings"
         }) else {
             return nil
         }
-    
-        return try context.fetch(FetchDescriptor<StorageSettings>()).first
+        
+        var descriptor = FetchDescriptor<StorageSettings>()
+        descriptor.fetchLimit = 1
+        
+        if let setting = try context.fetch(descriptor).first {
+            return setting
+        }
+        
+        if checkForSyncedPDFs, context.container.schema.entities.contains(where: {
+            $0.name == "PDFFile"
+        }) {
+            
+            var syncedPDFs = FetchDescriptor<PDFFile>(predicate: #Predicate {
+                $0.syncRelativePath != nil
+            })
+            syncedPDFs.fetchLimit = 1
+            
+            if try !context.fetch(syncedPDFs).isEmpty {
+                throw AppError.error("The library contains synced PDFs, but its Sync settings are missing.")
+            }
+            
+        }
+        
+        return nil
     }
 
-    static func isEnabled(_ context: ModelContext) -> Bool {
-        ( try? settings(context) )?.syncEnabled == true
+    static func isEnabled(_ context: ModelContext) throws -> Bool {
+        try settings(context)?.syncEnabled == true
     }
 
     static func localStorageURL(_ storageSettings: StorageSettings) throws -> URL? {
