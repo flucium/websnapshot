@@ -9,6 +9,8 @@ final class LibrarySyncService: ObservableObject {
     private var isRefreshing = false
 
     private var activeDownloads = 0
+    
+    private var idleContinuation: CheckedContinuation<Void, Never>?
 
     private var modeGeneration: UInt64 = 0
 
@@ -24,8 +26,8 @@ final class LibrarySyncService: ObservableObject {
         try LibrarySyncSettings.settings(context)
     }
 
-    static func isEnabled(_ context: ModelContext) -> Bool {
-        LibrarySyncSettings.isEnabled(context)
+    static func isEnabled(_ context: ModelContext) throws -> Bool {
+        try LibrarySyncSettings.isEnabled(context)
     }
 
     func requireReady() throws {
@@ -62,25 +64,45 @@ final class LibrarySyncService: ObservableObject {
     }
 
     func setEnabled(_ enabled: Bool, _ context: ModelContext, drive: URL? = nil, localRoot: URL? = nil) async throws {
+        
         try requireReady()
         
-        guard Self.isEnabled(context) != enabled else {
+        guard try Self.isEnabled(context) != enabled else {
             return
         }
         
-        modeGeneration &+= 1
-
-        indexCache = SyncIndexStore.Cache()
-        
         librarySyncState.isSwitching = true
-        
-        librarySyncState.lastError = nil
         
         defer {
             librarySyncState.isSwitching = false
         }
         
+        if isRefreshing || activeDownloads > 0 {
+            
+            await withCheckedContinuation {
+                continuation in
+                
+                if isRefreshing || activeDownloads > 0 {
+                    
+                    idleContinuation = continuation
+                    
+                } else {
+                    continuation.resume()
+                }
+                
+            }
+        }
+        
+        try Task.checkCancellation()
+        
+        modeGeneration &+= 1
+        
+        indexCache = SyncIndexStore.Cache()
+        
+        librarySyncState.lastError = nil
+        
         do {
+            
             try context.save()
             
             if enabled {
@@ -115,7 +137,7 @@ final class LibrarySyncService: ObservableObject {
 
     func refresh(_ context: ModelContext) async {
         
-        guard Self.isEnabled(context), !librarySyncState.isSwitching, !isRefreshing else {
+        guard !librarySyncState.isSwitching, !isRefreshing, !Task.isCancelled else {
             return
         }
         
@@ -125,11 +147,15 @@ final class LibrarySyncService: ObservableObject {
         
         defer {
             isRefreshing = false
+            
+            resumeWhenIdle()
         }
+        
+        var needsRollback = false
         
         do {
             
-            guard let setting = try Self.settings(context) else {
+            guard let setting = try LibrarySyncSettings.settings(context, checkForSyncedPDFs: false), setting.syncEnabled else {
                 return
             }
         
@@ -188,11 +214,14 @@ final class LibrarySyncService: ObservableObject {
             
             
             
-            guard generation == modeGeneration, !librarySyncState.isSwitching, Self.isEnabled(context), !Task.isCancelled else {
+            guard generation == modeGeneration, setting.modelContext === context, !setting.isDeleted, setting.syncEnabled, !Task.isCancelled else {
+                
                 return
             }
 
             indexCache = cache
+            
+            needsRollback = true
 
             setting.syncDeviceID = deviceID
             
@@ -210,11 +239,13 @@ final class LibrarySyncService: ObservableObject {
             
         } catch {
             
-            guard generation == modeGeneration, !librarySyncState.isSwitching, Self.isEnabled(context) else {
-                return
+            if needsRollback {
+                context.rollback()
             }
             
-            context.rollback()
+            guard generation == modeGeneration, !Task.isCancelled else {
+                return
+            }
             
             let error = AppError(error)
             
@@ -242,6 +273,8 @@ final class LibrarySyncService: ObservableObject {
 
         defer {
             activeDownloads -= 1
+            
+            resumeWhenIdle()
         }
         
         let generation = modeGeneration
@@ -298,15 +331,24 @@ final class LibrarySyncService: ObservableObject {
 
         try Task.checkCancellation()
 
-        guard generation == modeGeneration, pdfFile.modelContext != nil, !pdfFile.isDeleted, pdfFile.url == storedURL, !librarySyncState.isSwitching, Self.isEnabled(context), try pdfFile.resolveURL() == url else {
+        guard generation == modeGeneration, setting.modelContext === context, !setting.isDeleted, setting.syncEnabled, pdfFile.modelContext === context, !pdfFile.isDeleted, pdfFile.url == storedURL, try pdfFile.resolveURL() == url else {
             
             throw AppError.error("The library changed during the download. Open the PDF again.")
             
         }
         
-        try LibrarySyncRepository.updateLocation(pdfFile, currentURL, SyncFileStore(root: root).relativePath(currentURL), hash, setting)
+        try LibrarySyncRepository.updateLocation(pdfFile, currentURL, SyncFileStore(root: root).relativePath(currentURL), hash, setting, context)
+    }
+    
+    private func resumeWhenIdle() {
         
-        try context.save()
+        guard !isRefreshing, activeDownloads == 0, let idleContinuation else {
+            return
+        }
+        
+        self.idleContinuation = nil
+        
+        idleContinuation.resume()
     }
 
     func folderURL(_ storageSettings: StorageSettings) throws -> URL {
@@ -528,9 +570,17 @@ nonisolated struct SyncMigration: Sendable {
 
             let preferred = pdfFile?.relativePath == location.relativePath && pdfFile?.sharedHash == location.contentHash ? pdfFile?.url : nil
 
-            guard var current = try store.currentLocation(location, preferredURL: preferred, cache: &cache),
-                  current.relativePath != location.relativePath || current.contentHash != location.contentHash else {
+            var current = try store.currentLocation(location, preferredURL: preferred, cache: &cache).flatMap {
+               
+                $0.relativePath != location.relativePath || $0.contentHash != location.contentHash ? $0 : nil
                 
+            }
+            
+            let sourceURL = record.metadata == nil ? pdfFile?.sourceURL : nil
+            
+            let displayFileName = record.metadata == nil ? pdfFile?.displayFileName : nil
+            
+            guard current != nil || sourceURL != nil || displayFileName != nil else {
                 continue
             }
 
@@ -539,17 +589,28 @@ nonisolated struct SyncMigration: Sendable {
             }
 
             next += 1
-
-            if current.contentHash != location.contentHash {
-                let source = try store.fileURL(current.relativePath)
-                let destination = try store.versionedURL(record.id, source, current.contentHash)
-
-                current.relativePath = try store.relativePath(destination)
+            
+            let stamp = SyncStamp(counter: next, deviceID: deviceID, operationID: UUID())
+            
+            if var updated = current {
+                
+                if updated.contentHash != location.contentHash {
+                    let source = try store.fileURL(updated.relativePath)
+                
+                    let destination = try store.versionedURL(record.id, source, updated.contentHash)
+                    
+                    updated.relativePath = try store.relativePath(destination)
+                    
+                }
+                
+                updated.stamp = stamp
+                
+                current = updated
             }
-
-            current.stamp = SyncStamp(counter: next, deviceID: deviceID, operationID: UUID())
-
-            changes.files.append(SyncPDFRecord(id: record.id, location: current, tags: nil, deleted: nil))
+            
+            let metadata = SyncPDFMetadata(sourceURL, displayFileName, stamp)
+            
+            changes.files.append(SyncPDFRecord(id: record.id, location: current, tags: nil, deleted: nil, metadata: metadata))
         }
 
         return changes
@@ -634,7 +695,9 @@ nonisolated struct SyncMigration: Sendable {
             
             tags.stamp = stamp
             
-            let record = SyncPDFRecord( id: pdfFile.id, location: location, tags: tags, deleted: nil)
+            let metadata = existing?.metadata == nil ? SyncPDFMetadata(pdfFile.sourceURL, pdfFile.displayFileName, stamp) : nil
+            
+            let record = SyncPDFRecord( id: pdfFile.id, location: location, tags: tags, deleted: nil, metadata: metadata)
             
             changes = changes.merging(SyncIndex(files: [record]))
             
