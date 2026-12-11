@@ -9,13 +9,13 @@ final class SettingsViewService {
         do {
             try librarySyncService.requireReady()
             
-            guard LibrarySyncService.isEnabled(context) != enabled else {
+            let saved = try LibrarySyncService.settings(context)
+            
+            guard (saved?.syncEnabled == true) != enabled else {
                 return true
             }
             
             if enabled {
-                let saved = try LibrarySyncService.settings(context)
-        
                 if saved?.syncDriveBookmarkData != nil {
                 
                     try await librarySyncService.setEnabled(true, context)
@@ -30,7 +30,8 @@ final class SettingsViewService {
                 }
                 
             } else {
-                guard let saved = try LibrarySyncService.settings(context) else {
+                
+                guard let saved else {
                     return false
                 }
                 
@@ -146,19 +147,24 @@ final class SettingsViewService {
 
     static func chooseFixedStorage(_ settingsViewState: SettingsViewState,_ modelContext: ModelContext,_ fixedStoragePath: String?, _ librarySyncService: LibrarySyncService) {
         
-        guard !LibrarySyncService.isEnabled(modelContext), !librarySyncService.librarySyncState.isSwitching else {
-            return
-        }
+        var selectedURL: URL?
         
-        let currentURL = fixedStoragePath.map {
-            URL(fileURLWithPath: $0, isDirectory: true)
-        }
-
-        guard let selectedURL = directoryPanel(currentURL) else {
-            return
-        }
-
         do {
+            
+            guard !librarySyncService.librarySyncState.isSwitching, try !LibrarySyncService.isEnabled(modelContext) else {
+                return
+            }
+            
+            let currentURL = fixedStoragePath.map {
+                URL(fileURLWithPath: $0, isDirectory: true)
+            }
+            
+            selectedURL = directoryPanel(currentURL)
+            
+            guard let selectedURL else {
+                return
+            }
+            
             try StorageSettingsService.saveFixedStorage(modelContext, selectedURL, librarySyncService)
             
             clearError(settingsViewState)
