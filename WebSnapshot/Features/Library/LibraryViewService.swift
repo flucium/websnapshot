@@ -388,7 +388,7 @@ final class LibraryViewService {
                 })
             }
 
-            if librarySyncService.librarySyncState.isSwitching || LibrarySyncService.isEnabled(modelContext) {
+            if try librarySyncService.librarySyncState.isSwitching || LibrarySyncService.isEnabled(modelContext) {
 
                 libraryPDFFileMonitor.stop()
 
