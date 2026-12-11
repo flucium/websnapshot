@@ -1,4 +1,5 @@
 import Foundation
+import OSLog
 
 nonisolated enum SyncStoreError: Error, LocalizedError {
     
@@ -26,6 +27,9 @@ nonisolated enum SyncStoreError: Error, LocalizedError {
 }
 
 nonisolated struct SyncIndexStore: Sendable {
+    
+    private static let signposter = OSSignposter(subsystem: Bundle.main.bundleIdentifier ?? "WebSnapshot", category: "Sync")
+    
     var root: URL
 
     struct Cache: Sendable {
@@ -76,6 +80,15 @@ nonisolated struct SyncIndexStore: Sendable {
     }
 
     func load(_ cache: inout Cache) throws -> SyncIndex {
+        
+        let interval = Self.signposter.beginInterval("Load sync index")
+        
+        var changeFileCount = 0
+        
+        defer {
+            Self.signposter.endInterval("Load sync index", interval, "Change files: \(changeFileCount)")
+        }
+        
         if cache.root != root.standardizedFileURL {
             cache = Cache(root: root.standardizedFileURL)
         }
@@ -106,9 +119,13 @@ nonisolated struct SyncIndexStore: Sendable {
             }
             
             
-            sources.append(contentsOf: try urls.compactMap(Self.metadataURL).map {
+            let changeURLs = try urls.compactMap(Self.metadataURL).map {
                 try files.containedURL("changes/\($0.lastPathComponent)")
-            })
+            }
+            
+            changeFileCount = changeURLs.count
+            
+            sources.append(contentsOf: changeURLs)
         }
 
         let sourceURLs = Set(sources)
@@ -176,11 +193,7 @@ nonisolated struct SyncIndexStore: Sendable {
         try FileManager.default.createDirectory( at: directory, withIntermediateDirectories: true)
         
         
-        let stamps = syncIndex.files.flatMap {
-            [$0.location?.stamp, $0.tags?.stamp, $0.deleted]
-        }.compactMap {
-            $0
-        }
+        let stamps = syncIndex.files.flatMap(\.stamps)
         
         
         guard let stamp = stamps.max() else {
