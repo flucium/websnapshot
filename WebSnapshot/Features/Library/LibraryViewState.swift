@@ -338,6 +338,15 @@ final class LibraryViewState:ObservableObject{
         }
     }
 
+    func updateFileLocation(_ fileLocation: FileLocation) {
+        let id = fileLocation.source.id
+        
+        if fileLocations[id] != fileLocation {
+            fileLocations[id] = fileLocation
+        }
+        
+    }
+
     func fileURL(_ pdfFile: PDFFile) -> URL {
         fileLocation(pdfFile)?.url ?? pdfFile.url
     }
