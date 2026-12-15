@@ -12,6 +12,8 @@ final class LibrarySyncService: ObservableObject {
     
     private var idleContinuation: CheckedContinuation<Void, Never>?
 
+    private var backgroundRefreshAfter: ContinuousClock.Instant?
+    
     private var modeGeneration: UInt64 = 0
 
     private var indexCache = SyncIndexStore.Cache()
@@ -56,6 +58,8 @@ final class LibrarySyncService: ObservableObject {
         
         indexCache = SyncIndexStore.Cache()
         
+        backgroundRefreshAfter = nil
+        
         librarySyncState.lastError = nil
     }
 
@@ -99,6 +103,8 @@ final class LibrarySyncService: ObservableObject {
         
         indexCache = SyncIndexStore.Cache()
         
+        backgroundRefreshAfter = nil
+        
         librarySyncState.lastError = nil
         
         do {
@@ -129,13 +135,15 @@ final class LibrarySyncService: ObservableObject {
             try LibrarySyncSettings.reconnect(selected, context)
             
             indexCache = SyncIndexStore.Cache()
+            
+            backgroundRefreshAfter = nil
         } catch {
             context.rollback()
             throw error
         }
     }
 
-    func refresh(_ context: ModelContext) async {
+    func refresh(_ context: ModelContext, background: Bool = false) async {
         
         guard !librarySyncState.isSwitching, !isRefreshing, !Task.isCancelled else {
             return
@@ -158,6 +166,18 @@ final class LibrarySyncService: ObservableObject {
             guard let setting = try LibrarySyncSettings.settings(context, checkForSyncedPDFs: false), setting.syncEnabled else {
                 return
             }
+            
+            let sentData = setting.pendingSyncChanges
+            
+            let idle = sentData == nil && setting.pendingSyncDeletions == nil
+            
+            let now = ContinuousClock().now
+            
+            if background, idle, let backgroundRefreshAfter, now < backgroundRefreshAfter {
+                return
+            }
+            
+            backgroundRefreshAfter = idle ? now + .seconds(8) : nil
         
             let root = try folderURL(setting)
             
@@ -172,8 +192,6 @@ final class LibrarySyncService: ObservableObject {
                 }
             
             }
-            
-            let sentData = setting.pendingSyncChanges
             
             let pending = try LibrarySyncRepository.pendingChanges(setting)
 
@@ -246,6 +264,8 @@ final class LibrarySyncService: ObservableObject {
             guard generation == modeGeneration, !Task.isCancelled else {
                 return
             }
+            
+            backgroundRefreshAfter = nil
             
             let error = AppError(error)
             
