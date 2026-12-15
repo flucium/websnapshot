@@ -1,4 +1,5 @@
 import Foundation
+import Darwin
 
 @MainActor
 enum PDFFileStore {
@@ -27,11 +28,43 @@ enum PDFFileStore {
         
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         
-        let destination = availableURL(directory, fileName)
+        let staging = directory.appendingPathComponent(".\(UUID().uuidString).partial")
         
-        try write(data, to: destination, register: register)
+        try data.write(to: staging, options: .atomic)
         
-        return destination
+        var published = false
+        
+        defer {
+            if !published {
+                restore(nil, at: staging)
+            }
+        }
+        
+        var destination = directory.appendingPathComponent(fileName)
+        
+        var suffix = 2
+        
+        while true {
+            
+            if !FileIO.exists(destination), try publish(staging, to: destination) {
+            
+                published = true
+                
+                do {
+                    try register(destination)
+                } catch {
+                    restore(nil, at: destination)
+                    throw error
+                }
+                
+                return destination
+            }
+            
+            destination = directory.appendingPathComponent(URL.pdfFileName(fileName, nil, " \(suffix)"))
+            
+            suffix += 1
+            
+        }
     }
 
     static func write(_ data: Data, to destination: URL, allowsReplacingExisting: Bool = true, register: (URL) throws -> Void = { _ in } ) throws {
@@ -111,6 +144,32 @@ enum PDFFileStore {
         try Data(contentsOf: source, options: .mappedIfSafe).write(to: destination, options: .atomic)
     }
 
+    private static func publish(_ staging: URL, to destination: URL) throws -> Bool {
+        try staging.withUnsafeFileSystemRepresentation {
+            source in
+            
+            try destination.withUnsafeFileSystemRepresentation {
+                target in
+                
+                guard let source, let target else {
+                    throw CocoaError(.fileWriteInvalidFileName)
+                }
+                
+                if renamex_np(source, target, UInt32(RENAME_EXCL)) == 0 {
+                    return true
+                }
+                
+                let code = errno
+                
+                if code == EEXIST {
+                    return false
+                }
+                
+                throw NSError(domain: NSPOSIXErrorDomain, code: Int(code), userInfo: [NSFilePathErrorKey: destination.path])
+            }
+        }
+    }
+    
     private static func restore(_ data: Data?, at destination: URL) {
         do {
             if let data {
