@@ -25,8 +25,6 @@ enum LibraryService {
             
             try StorageSettingsService.requireFixedOwnership(for: [destination], storageSettings.first, librarySyncService)
 
-            try refreshLocations(context,  librarySyncService)
-
             let selectedFileName = sourceURL == nil ? nil : destination.lastPathComponent
             
             try PDFFileStore.write(data, to: destination, allowsReplacingExisting: false) {
@@ -49,8 +47,6 @@ enum LibraryService {
             }
 
             try librarySyncService.fixedStorageOwnership.requireOwnership(of: directory)
-            
-            try refreshLocations(context, librarySyncService)
             
             return try PDFFileStore.save(data, fileName, in: directory) {
                 try registerPDF(context, $0, librarySyncService, sourceURL: sourceURL, displayFileName: displayFileName)
