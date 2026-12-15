@@ -17,7 +17,7 @@ final class LibraryPDFFileMonitor: ObservableObject {
     }
 
     private var pdfFileMonitors: [PersistentIdentifier: PDFFileMonitor] = [:]
-
+  
     func sync(_ pdfFiles: [PDFFile],_ onMissing: @escaping (Change) -> Void) {
         
         let fileIDs = Set(pdfFiles.map(\.persistentModelID))
@@ -71,6 +71,10 @@ final class LibraryPDFFileMonitor: ObservableObject {
 
         pdfFileMonitors.removeAll()
     }
+    
+    func isMonitoring(_ id: PersistentIdentifier) -> Bool {
+        pdfFileMonitors[id]?.isMonitoring == true
+    }
 
 }
 
@@ -85,6 +89,10 @@ private final class PDFFileMonitor {
     private var isAccessingSecurityScopedResource = false
 
     private let onMissing: (URL, Bool, Bool) -> Void
+
+    var isMonitoring: Bool {
+        source != nil
+    }
     
     init(_ url: URL, _ onMissing: @escaping (URL, Bool, Bool) -> Void) {
         self.url = url
