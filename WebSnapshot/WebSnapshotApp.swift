@@ -475,7 +475,7 @@ final class WebSnapshotAppDelegate: NSObject, NSApplicationDelegate {
                 @MainActor in
 
                 while !Task.isCancelled {
-                    await librarySyncService.refresh(modelContainer.mainContext)
+                    await librarySyncService.refresh(modelContainer.mainContext, background: true)
 
                     do {
                         try await Task.sleep(for: .seconds(2))
