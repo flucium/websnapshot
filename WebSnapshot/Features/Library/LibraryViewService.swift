@@ -380,6 +380,25 @@ final class LibraryViewService {
     static func synchronizeLibraryFiles(_ libraryViewState: LibraryViewState,_ modelContext: ModelContext,_ libraryPDFFileMonitor: LibraryPDFFileMonitor, _ librarySyncService: LibrarySyncService, _ change: LibraryPDFFileMonitor.Change? = nil, libraryContentService: LibraryContentService? = nil) {
 
         do {
+            let isSyncing = try librarySyncService.librarySyncState.isSwitching || LibrarySyncService.isEnabled(modelContext)
+            
+            if !isSyncing, let change, change.wasModified, FileIO.exists(change.url), let pdfFile = modelContext.model(for: change.fileID) as? PDFFile, pdfFile.modelContext != nil, !pdfFile.isDeleted {
+                
+                libraryViewState.updateFileLocation(fileLocation(pdfFile))
+                
+                if libraryViewState.selectedPDFFile?.persistentModelID == change.fileID {
+                    refreshDisplayedPDF(libraryViewState)
+                }
+                
+                if let libraryContentService {
+                    Task {
+                        await libraryContentService.index([pdfFile], modelContext, pruneFailures: false)
+                    }
+                }
+                
+                return
+            }
+            
             let pdfFiles = try modelContext.fetch(FetchDescriptor<PDFFile>())
 
             defer {
@@ -388,25 +407,12 @@ final class LibraryViewService {
                 })
             }
 
-            if try librarySyncService.librarySyncState.isSwitching || LibrarySyncService.isEnabled(modelContext) {
+            if isSyncing {
 
                 libraryPDFFileMonitor.stop()
 
                 if let selected = libraryViewState.selectedPDFFile, selected.isDeleted || selected.modelContext == nil {
                     closeMissingPDF(libraryViewState)
-                }
-
-                return
-            }
-
-            if let change, change.wasModified, FileIO.exists(change.url), let pdfFile = modelContext.model(for: change.fileID) as? PDFFile, pdfFile.modelContext != nil, !pdfFile.isDeleted {
-              
-                refreshDisplayedPDF(libraryViewState)
-
-                if let libraryContentService {
-                    Task {
-                        await libraryContentService.index([pdfFile], modelContext, pruneFailures: false)
-                    }
                 }
 
                 return
@@ -445,6 +451,13 @@ final class LibraryViewService {
 
                 synchronizeLibraryFiles(libraryViewState, modelContext, libraryPDFFileMonitor, librarySyncService, change, libraryContentService: libraryContentService)
             }
+            
+            if let selectedPDFFile = libraryViewState.selectedPDFFile,
+               
+                change?.fileID == selectedPDFFile.persistentModelID || (change == nil && libraryPDFFileMonitor.isMonitoring(selectedPDFFile.persistentModelID)) {
+             
+                refreshDisplayedPDF(libraryViewState)
+            }
 
         } catch {
             handle(error, "Library Could Not Be Synchronized", "Synchronize PDF library", libraryViewState, change?.url)
@@ -456,12 +469,18 @@ final class LibraryViewService {
             
             pdfFile in
 
-            (pdfFile.persistentModelID, LibraryViewState.FileLocation(source: LibraryViewState.FileSource(pdfFile), url: pdfFile.resolvedURL, availability: pdfFile.availability))
+            (pdfFile.persistentModelID, fileLocation(pdfFile))
         }, uniquingKeysWith: {
             first, _ in first
         })
 
         libraryViewState.updateFileLocations(locations)
+    }
+
+    private static func fileLocation(_ pdfFile: PDFFile) -> LibraryViewState.FileLocation {
+        
+        LibraryViewState.FileLocation(source: LibraryViewState.FileSource(pdfFile), url: pdfFile.resolvedURL, availability: pdfFile.availability)
+        
     }
 
     static func openPDF(_ libraryViewState: LibraryViewState, _ modelContext: ModelContext, _ pdfFile: PDFFile, _ librarySyncService: LibrarySyncService) {
