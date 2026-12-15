@@ -106,9 +106,11 @@ struct LibraryView:View {
             translationTaskView
         }
         .task(id: libraryViewState.selectedPDFFile?.persistentModelID) {
-            while libraryViewState.selectedPDFFile != nil, Task.isCancelled == false {
+            while let pdfFile = libraryViewState.selectedPDFFile, Task.isCancelled == false {
                 
-                LibraryViewService.refreshDisplayedPDF(libraryViewState)
+                if pdfFile.syncRelativePath != nil || !libraryPDFFileMonitor.isMonitoring(pdfFile.persistentModelID) {
+                    LibraryViewService.refreshDisplayedPDF(libraryViewState)
+                }
 
                 do {
                     try await Task.sleep(for: .seconds(1))
