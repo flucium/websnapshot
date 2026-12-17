@@ -85,6 +85,11 @@ struct LibraryView:View {
             
         }
         .task(id: monitoredPDFFiles) {
+            
+            guard !librarySyncService.isImportingPDFs else {
+                return
+            }
+
             while Task.isCancelled == false {
                 
                 await LibraryViewService.synchronizeLibraryFilesAfterViewUpdate(libraryViewState, modelContext, libraryPDFFileMonitor, librarySyncService, libraryContentService)
@@ -229,9 +234,16 @@ struct LibraryView:View {
                 }
 
                 HStack {
+                    
                     // Import PDF files
                     Button("Import PDFs…") {
                         LibraryViewService.importPDFs(libraryViewState, modelContext, librarySyncService)
+                    }
+                    .disabled(librarySyncService.isImportingPDFs)
+
+                    // isImportingPDFs
+                    if librarySyncService.isImportingPDFs {
+                        ProgressView("Importing PDFs…").controlSize(.small)
                     }
 
                     // Export PDF file
@@ -313,13 +325,19 @@ struct LibraryView:View {
         }
     }
 
-    private var monitoredPDFFiles: [LibraryViewState.FileSource] {
-        pdfFiles.map {
+    private var monitoredPDFFiles: [LibraryViewState.FileSource]? {
+        
+        guard !librarySyncService.isImportingPDFs else {
+            return nil
+        }
+
+        return pdfFiles.map {
             LibraryViewState.FileSource($0)
         }
         .sorted {
             $0.url.absoluteString < $1.url.absoluteString
         }
+        
     }
 
     private var existingPDFFiles: [PDFFile] {
@@ -368,7 +386,7 @@ struct LibraryView:View {
                 id in
 
                 versions.first {
-                    $0.persistentModelID == id
+                    $0.persistentModelID == id && matchesLibraryFilters($0, title)
                 }
             }
 
@@ -751,7 +769,7 @@ struct LibraryView:View {
                     }
                     
                     Button("Delete", role: .destructive,action: {
-                        LibraryViewService.requestDeletion(libraryViewState, modelContext, selectedPDFFile, librarySyncService)
+                        LibraryViewService.requestDeletion(libraryViewState, modelContext, selectedPDFFile, librarySyncService, allVersions: false)
                     })
                     // </Export, Edit Tags, Delete Buttons>
                     
