@@ -14,6 +14,8 @@ final class PDFFile {
     var addedAt: Date? = nil
     
     var tags: [PDFTag] = []
+
+    var isFavorite: Bool? = nil
     
     var searchableText: String? = nil
     
