@@ -4,6 +4,13 @@ import SwiftData
 
 @MainActor
 enum LibraryService {
+    
+    private nonisolated enum PDFImportDestination: Sendable {
+        case original
+        case local
+        case synced
+    }
+
     static func savePDF(_ data: Data, _ fileName: String, _ context: ModelContext, _ storageSettings: [StorageSettings], _ librarySyncService:LibrarySyncService, sourceURL: URL? = nil, chooseDestination: ((String) -> URL?)? = nil) throws -> URL? {
         
         try librarySyncService.requireReady()
@@ -13,7 +20,9 @@ enum LibraryService {
         let setting = try LibrarySyncSettings.settings(context)
         
         if let setting, setting.syncEnabled {
-            return try saveSyncedPDF(data, fileName, context, setting, sourceURL: sourceURL, displayFileName: displayFileName)
+            let root = try LibrarySyncSettings.folderURL(setting)
+
+            return try saveSyncedPDF(data, fileName, context, setting, root, sourceURL: sourceURL, displayFileName: displayFileName)
         }
 
         switch StorageSettingsService.storage(storageSettings) {
@@ -96,19 +105,132 @@ enum LibraryService {
             
         }
         
-        guard isImportablePDF(source) else {
-            throw AppError.invalidFileType("Choose a valid PDF file to import.")
-        }
-        
+        try validatePDFImport(source)
+
         let settings = try LibrarySyncSettings.settings(context)
+
+        switch try importDestination(source, directory, settings, librarySyncService) {
+            
+        case .original:
+            try registerPDF(context, source, librarySyncService)
+
+            return source
+
+        case .local:
+            do {
+                return try PDFFileStore.copy(source, to: directory) {
+                    try registerPDF(context, $0, librarySyncService)
+                }
+            } catch {
+                throw AppError(error)
+            }
+
+        case .synced:
+            guard let settings else {
+                throw SyncStoreError.invalidIndex
+            }
+
+            let root = try LibrarySyncSettings.folderURL(settings)
+
+            return try saveSyncedPDF(readPDFForSync(source), source.lastPathComponent, context, settings, root)
+        }
+    }
+
+    static func importPDFInBackground(_ source: URL, _ directory: URL, _ context: ModelContext, _ librarySyncService: LibrarySyncService) async throws -> URL {
+
+        try Task.checkCancellation()
         
+        try librarySyncService.requireReady()
+
+        let settings = try LibrarySyncSettings.settings(context)
+
+        let targetDirectory: URL
+
         if let settings, settings.syncEnabled {
-            let data = try SyncFileStore.coordinatedRead(source) {
-                try Data(contentsOf: $0)
+            targetDirectory = try LibrarySyncSettings.folderURL(settings)
+        } else {
+            targetDirectory = directory
+        }
+
+        let accessingSource = source.startAccessingSecurityScopedResource()
+        
+        let accessingDirectory = targetDirectory.startAccessingSecurityScopedResource()
+
+        defer {
+            if accessingSource {
+                source.stopAccessingSecurityScopedResource()
+            }
+
+            if accessingDirectory {
+                targetDirectory.stopAccessingSecurityScopedResource()
+            }
+        }
+
+        let destination = try importDestination(source, targetDirectory, settings, librarySyncService)
+
+        let id = UUID()
+
+        let (url, hash) = try await Task.detached(priority: .userInitiated) {
+            () throws -> (URL, String?) in
+            
+            try validatePDFImport(source)
+
+            switch destination {
+            case .original:
+                return (source, nil)
+
+            case .local:
+                return (try PDFFileStore.copy(source, to: targetDirectory), nil)
+
+            case .synced:
+                let result = try SyncFileStore(root: targetDirectory).write(readPDFForSync(source), source.lastPathComponent, id)
+
+                return (result.url, result.hash)
             }
             
+        }.value
+
+        do {
+            try Task.checkCancellation()
             
-            return try saveSyncedPDF(data, source.lastPathComponent, context, settings)
+            try librarySyncService.requireReady()
+
+            switch destination {
+            case .original, .local:
+                try registerPDF(context, url, librarySyncService)
+
+            case .synced:
+                guard let settings, let hash else {
+                    throw SyncStoreError.invalidIndex
+                }
+
+                try registerSavedSyncedPDF(url, context, settings, targetDirectory, id, hash)
+            }
+
+            return url
+
+        } catch {
+            switch destination {
+            case .original:
+                break
+
+            case .local:
+                PDFFileStore.restore(nil, at: url)
+
+            case .synced:
+                await Task.detached(priority: .utility) {
+                    _ = try? SyncFileStore.remove(url)
+                }.value
+            }
+
+            throw error
+        }
+    }
+
+    private static func importDestination(_ source: URL, _ directory: URL, _ settings: StorageSettings?, _ librarySyncService: LibrarySyncService) throws -> PDFImportDestination {
+
+        if settings?.syncEnabled == true {
+            return .synced
         }
 
         let sourceDirectory = source.deletingLastPathComponent().resolvingSymlinksInPath().standardizedFileURL
@@ -116,30 +238,28 @@ enum LibraryService {
         let destinationDirectory = directory.resolvingSymlinksInPath().standardizedFileURL
 
         if settings?.storage == .fixed {
-            
+
             try librarySyncService.fixedStorageOwnership.requireOwnership(of: directory)
-            
+
         } else if sourceDirectory != destinationDirectory {
-            
+
             let destination = directory.appendingPathComponent(source.lastPathComponent)
 
             try StorageSettingsService.requireFixedOwnership(for: [destination], settings, librarySyncService)
         }
-        
-        if sourceDirectory == destinationDirectory {
-            try registerPDF(context, source, librarySyncService)
-            
-            return source
+
+        return sourceDirectory == destinationDirectory ? .original : .local
+    }
+
+    private nonisolated static func validatePDFImport(_ source: URL) throws {
+        guard isImportablePDF(source) else {
+            throw AppError.invalidFileType("Choose a valid PDF file to import.")
         }
-        
-        do {
-            
-            return try PDFFileStore.copy(source, to: directory) {
-                try registerPDF(context, $0, librarySyncService)
-            }
-            
-        } catch {
-            throw AppError(error)
+    }
+
+    private nonisolated static func readPDFForSync(_ source: URL) throws -> Data {
+        try SyncFileStore.coordinatedRead(source) {
+            try Data(contentsOf: $0)
         }
     }
 
@@ -222,11 +342,15 @@ enum LibraryService {
     static func deleteAll(_ context: ModelContext, _ librarySyncService: LibrarySyncService, _ removeFile: ((URL) throws -> Void)? = nil) throws {
         
         try librarySyncService.requireReady()
+        
+        try librarySyncService.requireNoPDFImport()
 
         let pdfFiles = try context.fetch(FetchDescriptor<PDFFile>())
 
         if try LibrarySyncService.isEnabled(context) {
+            
             try removeSyncedPDFRecords(context, pdfFiles, librarySyncService, removeFile)
+            
         } else {
             for pdfFile in pdfFiles where pdfFile.modelContext != nil && !pdfFile.isDeleted {
                 try deleteLocalPDF(context, pdfFile, librarySyncService, removeFile)
@@ -468,20 +592,24 @@ enum LibraryService {
         }
     }
 
-    private static func saveSyncedPDF(_ data: Data, _ fileName: String, _ context: ModelContext, _ setting: StorageSettings, sourceURL: URL? = nil, displayFileName: String? = nil) throws -> URL {
+    private static func saveSyncedPDF(_ data: Data, _ fileName: String, _ context: ModelContext, _ setting: StorageSettings, _ root: URL, sourceURL: URL? = nil, displayFileName: String? = nil) throws -> URL {
 
-        let root = try LibrarySyncSettings.folderURL(setting)
-        
         let id = UUID()
 
         return try SyncFileStore(root: root).write(data, fileName, id) { url, hash in
-            try update(context, "The PDF could not be added to the library.") {
-                
-                try registerSyncedPDF(url, context, setting, root, id: id, hash: hash, sourceURL: sourceURL, displayFileName: displayFileName)
-                
-                return true
-            }
+            try registerSavedSyncedPDF(url, context, setting, root, id, hash, sourceURL: sourceURL, displayFileName: displayFileName)
         }
+    }
+
+    private static func registerSavedSyncedPDF(_ url: URL, _ context: ModelContext, _ setting: StorageSettings, _ root: URL, _ id: UUID, _ hash: String, sourceURL: URL? = nil, displayFileName: String? = nil) throws {
+        
+        try update(context, "The PDF could not be added to the library.") {
+            
+            try registerSyncedPDF(url, context, setting, root, id: id, hash: hash, sourceURL: sourceURL, displayFileName: displayFileName)
+        
+            return true
+        }
+        
     }
 
     private static func registerSyncedPDF(_ url: URL, _ context: ModelContext, _ setting: StorageSettings, _ root: URL, id: UUID? = nil, hash: String? = nil, sourceURL: URL? = nil, displayFileName: String? = nil) throws {
