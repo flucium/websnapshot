@@ -6,6 +6,8 @@ import SwiftData
 final class LibrarySyncService: ObservableObject {
     @Published private(set) var librarySyncState = LibrarySyncState()
 
+    @Published private(set) var isImportingPDFs = false
+
     private var isRefreshing = false
 
     private var activeDownloads = 0
@@ -38,9 +40,33 @@ final class LibrarySyncService: ObservableObject {
         }
     }
 
+    func requireNoPDFImport() throws {
+        
+        guard !isImportingPDFs else {
+            throw AppError.error("Wait for the PDF import to finish, then try again.")
+        }
+        
+    }
+
+    func beginPDFImport() throws {
+        
+        try requireReady()
+        
+        try requireNoPDFImport()
+
+        isImportingPDFs = true
+        
+    }
+
+    func endPDFImport() {
+        isImportingPDFs = false
+    }
+
     func resetLocalLibrary(_ reset: () throws -> Void) throws {
         
         try requireReady()
+        
+        try requireNoPDFImport()
 
         guard !isRefreshing, activeDownloads == 0 else {
             throw AppError.error("Wait for the current library sync or download to finish, then try again.")
@@ -64,12 +90,25 @@ final class LibrarySyncService: ObservableObject {
     }
 
     static func localStorageURL(_ storageSettings: StorageSettings) throws -> URL? {
-        try LibrarySyncSettings.localStorageURL(storageSettings)
+        
+        guard let directory = try LibrarySyncSettings.localStorageURL(storageSettings) else {
+            return nil
+        }
+
+        guard storageSettings.syncEnabled else {
+            return directory
+        }
+
+        let root = try LibrarySyncSettings.folderURL(storageSettings)
+
+        return try SyncFileStore(root: root).containsDirectory(directory) ? nil : directory
     }
 
     func setEnabled(_ enabled: Bool, _ context: ModelContext, drive: URL? = nil, localRoot: URL? = nil) async throws {
         
         try requireReady()
+        
+        try requireNoPDFImport()
         
         guard try Self.isEnabled(context) != enabled else {
             return
@@ -489,6 +528,10 @@ enum LibrarySyncMigration {
 
         guard !FileIO.isInTrash(destination) else {
             throw AppError.error("Choose a storage folder outside the Trash before turning Sync off.")
+        }
+
+        guard try !SyncFileStore(root: root).containsDirectory(destination) else {
+            throw AppError.error("Choose a storage folder outside the synced WebSnapshot folder before turning Sync off.")
         }
         
         let accessingDestination = destination.startAccessingSecurityScopedResource()
