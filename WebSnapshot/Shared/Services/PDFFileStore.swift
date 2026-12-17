@@ -3,7 +3,8 @@ import Darwin
 
 @MainActor
 enum PDFFileStore {
-    static func availableURL(_ directory: URL, _ fileName: String) -> URL {
+    
+    nonisolated static func availableURL(_ directory: URL, _ fileName: String) -> URL {
         
         var candidate = directory.appendingPathComponent(fileName)
         
@@ -105,11 +106,7 @@ enum PDFFileStore {
             }
         }
         
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        
-        let destination = availableURL(directory, source.lastPathComponent)
-        
-        try FileManager.default.copyItem(at: source, to: destination)
+        let destination = try copy(source, to: directory)
         
         do {
             try register(destination)
@@ -119,6 +116,16 @@ enum PDFFileStore {
             restore(nil, at: destination)
             throw error
         }
+    }
+
+    nonisolated static func copy(_ source: URL, to directory: URL) throws -> URL {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+
+        let destination = availableURL(directory, source.lastPathComponent)
+
+        try FileManager.default.copyItem(at: source, to: destination)
+
+        return destination
     }
 
     static func export(_ source: URL, to destination: URL) throws {
@@ -170,7 +177,7 @@ enum PDFFileStore {
         }
     }
     
-    private static func restore(_ data: Data?, at destination: URL) {
+    static func restore(_ data: Data?, at destination: URL) {
         do {
             if let data {
                 try data.write(to: destination, options: .atomic)
