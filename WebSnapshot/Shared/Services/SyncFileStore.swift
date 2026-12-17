@@ -112,6 +112,29 @@ nonisolated struct SyncFileStore: Sendable {
         return folder
     }
 
+    func containsDirectory(_ directory: URL) throws -> Bool {
+        
+        let accessingRoot = root.startAccessingSecurityScopedResource()
+        
+        let accessingDirectory = directory.startAccessingSecurityScopedResource()
+
+        defer {
+            if accessingDirectory {
+                directory.stopAccessingSecurityScopedResource()
+            }
+
+            if accessingRoot {
+                root.stopAccessingSecurityScopedResource()
+            }
+        }
+
+        var relationship = FileManager.URLRelationship.other
+
+        try FileManager.default.getRelationship(&relationship, ofDirectoryAt: root.resolvingSymlinksInPath(), toItemAt: directory.resolvingSymlinksInPath())
+
+        return relationship == .same || relationship == .contains
+    }
+
     func fileURL(_ relativePath: String) throws -> URL {
 
         guard relativePath.lowercased().hasSuffix(".pdf") else {
@@ -310,7 +333,7 @@ nonisolated struct SyncFileStore: Sendable {
         return FileManager.default.fileExists(atPath: url.path)
     }
 
-    func write(_ data: Data, _ fileName: String, _ id: UUID, register: (URL, String) throws -> Void) throws -> URL {
+    func write(_ data: Data, _ fileName: String, _ id: UUID) throws -> (url: URL, hash: String) {
         let accessing = root.startAccessingSecurityScopedResource()
 
         defer {
@@ -331,10 +354,26 @@ nonisolated struct SyncFileStore: Sendable {
             try data.write(to: $0, options: .atomic)
         }
 
+        return (destination, hash)
+    }
+
+    func write(_ data: Data, _ fileName: String, _ id: UUID, register: (URL, String) throws -> Void) throws -> URL {
+        
+        let accessing = root.startAccessingSecurityScopedResource()
+
+        defer {
+            if accessing {
+                root.stopAccessingSecurityScopedResource()
+            }
+        }
+
+        let (destination, hash) = try write(data, fileName, id)
+
         do {
             try register(destination, hash)
         } catch {
             try? Self.remove(destination)
+            
             throw error
         }
 
