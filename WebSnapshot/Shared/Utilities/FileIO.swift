@@ -65,7 +65,7 @@ final class FileIO{
         }
     }
 
-    static func exists(_ url:URL) -> Bool{
+    nonisolated static func exists(_ url:URL) -> Bool{
         
         let isAccessing = url.startAccessingSecurityScopedResource()
         
@@ -78,9 +78,6 @@ final class FileIO{
         return FileManager.default.fileExists(atPath: url.path) || FileManager.default.fileExists(atPath: placeholderURL(url).path)
     }
 
-    private static func placeholderURL(_ url: URL) -> URL {
-        url.deletingLastPathComponent().appendingPathComponent(".\(url.lastPathComponent).icloud")
-    }
     
     static func delete(_ url: URL) throws{
         
@@ -117,5 +114,10 @@ final class FileIO{
         } catch{
             throw AppError(error)
         }
+    }
+    
+    
+    private nonisolated static func placeholderURL(_ url: URL) -> URL {
+        url.deletingLastPathComponent().appendingPathComponent(".\(url.lastPathComponent).icloud")
     }
 }
