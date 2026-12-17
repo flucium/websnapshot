@@ -102,6 +102,8 @@ final class LibraryViewState:ObservableObject{
     
     @Published var selectedSearchMode: LibrarySearchMode = .all
 
+    @Published var showFavoritesOnly = false
+
     @Published var selectedTag: TagSelection = .all
 
     @Published var downloadingPDFs: Set<PersistentIdentifier> = []
