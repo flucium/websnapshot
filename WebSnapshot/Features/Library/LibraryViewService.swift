@@ -8,40 +8,87 @@ final class LibraryViewService {
     
     static func importPDFs(_ libraryViewState: LibraryViewState, _ modelContext: ModelContext, _ librarySyncService: LibrarySyncService) {
 
-        guard let sourceURLs = importPDFsPanel() else {
+        guard !librarySyncService.isImportingPDFs, let selectedURLs = importPDFsPanel(), !selectedURLs.isEmpty else {
             return
         }
 
-        importPDFs(libraryViewState, modelContext, sourceURLs, librarySyncService) {
-            let settings = try modelContext.fetch(FetchDescriptor<StorageSettings>())
+        do {
+            
+            // beginPDFImport
+            try librarySyncService.beginPDFImport()
+            
+        } catch {
+            handle(error, "PDFs Could Not Be Imported", "Import PDFs", libraryViewState)
+            return
+        }
 
-            switch StorageSettingsService.storage(settings) {
+        let accessingURLs = selectedURLs.filter {
+            $0.startAccessingSecurityScopedResource()
+        }
 
-            case .fixed:
-                guard let directory = try StorageSettingsService.fixedStorageURL(settings, librarySyncService) else {
-                    throw AppError.error("Choose a storage folder in Settings before importing.")
+        Task {
+            
+            defer {
+                
+                // stopAccessingSecurityScopedResource
+                for url in accessingURLs {
+                    url.stopAccessingSecurityScopedResource()
                 }
 
-                return directory
-
-            case .flexibility:
-                let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
-
-                return directoryPanel(documents, "Choose Import Folder",  "Import")
+                librarySyncService.endPDFImport()
             }
+
+            let (sourceURLs, readFailures) = await Task.detached(priority: .userInitiated) {
+                Self.pdfsToImport(selectedURLs)
+            }.value
+
+            var failures = importReadFailures(readFailures)
+
+            guard !sourceURLs.isEmpty else {
+                showImportSummary(libraryViewState, 0, 0, failures)
+                return
+            }
+
+            let directory: URL
+
+            do {
+
+                guard let destination = try importDirectory(modelContext, librarySyncService) else {
+                    return
+                }
+
+                directory = destination
+            } catch {
+                handle(error, "PDFs Could Not Be Imported", "Import PDFs", libraryViewState)
+                return
+            }
+
+            var importedURLs: [URL] = []
+
+            for sourceURL in sourceURLs {
+                do {
+                    let url = try await LibraryService.importPDFInBackground(sourceURL, directory, modelContext, librarySyncService)
+
+                    importedURLs.append(url)
+                } catch {
+                    recordImportFailure(error, sourceURL, "Import PDF", &failures)
+                }
+            }
+
+            finishImport(libraryViewState, modelContext, importedURLs, sourceURLs.count, failures)
         }
     }
 
-    static func importPDFs(_ libraryViewState: LibraryViewState, _ modelContext: ModelContext, _ sourceURLs: [URL], _ destinationDirectory: URL, _ librarySyncService: LibrarySyncService) {
+    static func importPDFs(_ libraryViewState: LibraryViewState, _ modelContext: ModelContext, _ selectedURLs: [URL], _ destinationDirectory: URL, _ librarySyncService: LibrarySyncService) {
 
-        importPDFs(libraryViewState, modelContext, sourceURLs, librarySyncService) {
-            destinationDirectory
+        guard !selectedURLs.isEmpty else {
+            return
         }
-    }
 
-    private static func importPDFs(_ libraryViewState: LibraryViewState, _ modelContext: ModelContext, _ selectedURLs: [URL], _ librarySyncService: LibrarySyncService, _ chooseDestination: () throws -> URL?) {
-
-        guard selectedURLs.isEmpty == false else {
+        do {
+            try librarySyncService.beginPDFImport()
+        } catch {
+            handle(error, "PDFs Could Not Be Imported", "Import PDFs", libraryViewState)
             return
         }
 
@@ -53,44 +100,49 @@ final class LibraryViewService {
             for url in accessingURLs {
                 url.stopAccessingSecurityScopedResource()
             }
+
+            librarySyncService.endPDFImport()
         }
 
-        var failures: [String] = []
+        let (sourceURLs, readFailures) = pdfsToImport(selectedURLs)
 
-        let sourceURLs = pdfsToImport(selectedURLs, &failures)
-
-        guard sourceURLs.isEmpty == false else {
-            showImportSummary(libraryViewState, 0, 0, failures)
-            return
-        }
-
-        let destinationDirectory: URL
-
-        do {
-            guard let directory = try chooseDestination() else {
-                return
-            }
-
-            destinationDirectory = directory
-        } catch {
-            handle(error, "PDFs Could Not Be Imported", "Import PDFs", libraryViewState)
-            return
-        }
+        var failures = importReadFailures(readFailures)
 
         var importedURLs: [URL] = []
 
         for sourceURL in sourceURLs {
             do {
+                let url = try LibraryService.importPDF(sourceURL, destinationDirectory, modelContext, librarySyncService)
 
-                let destination = try LibraryService.importPDF(sourceURL, destinationDirectory, modelContext, librarySyncService)
-
-                importedURLs.append(destination)
-
+                importedURLs.append(url)
             } catch {
                 recordImportFailure(error, sourceURL, "Import PDF", &failures)
             }
         }
 
+        finishImport(libraryViewState, modelContext, importedURLs, sourceURLs.count, failures)
+    }
+
+    private static func importDirectory(_ modelContext: ModelContext, _ librarySyncService: LibrarySyncService) throws -> URL? {
+        let settings = try modelContext.fetch(FetchDescriptor<StorageSettings>())
+
+        switch StorageSettingsService.storage(settings) {
+
+        case .fixed:
+            guard let directory = try StorageSettingsService.fixedStorageURL(settings, librarySyncService) else {
+                throw AppError.error("Choose a storage folder in Settings before importing.")
+            }
+
+            return directory
+
+        case .flexibility:
+            let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
+
+            return directoryPanel(documents, "Choose Import Folder", "Import")
+        }
+    }
+
+    private static func finishImport(_ libraryViewState: LibraryViewState, _ modelContext: ModelContext, _ importedURLs: [URL], _ sourceCount: Int, _ failures: [String]) {
         if let destination = importedURLs.last {
 
             let registeredPDF = try? modelContext.fetch(FetchDescriptor<PDFFile>()).first {
@@ -104,10 +156,10 @@ final class LibraryViewService {
             libraryViewState.selectedPDFRowID = registeredPDF?.persistentModelID
         }
 
-        showImportSummary(libraryViewState, importedURLs.count, sourceURLs.count, failures)
+        showImportSummary(libraryViewState, importedURLs.count, sourceCount, failures)
     }
 
-    private static func pdfsToImport(_ selectedURLs: [URL], _ failures: inout [String]) -> [URL] {
+    private nonisolated static func pdfsToImport(_ selectedURLs: [URL]) -> (urls: [URL], failures: [(URL, any Error)]) {
 
         let keys: Set<URLResourceKey> = [.isDirectoryKey, .isRegularFileKey, .isSymbolicLinkKey]
 
@@ -116,6 +168,8 @@ final class LibraryViewService {
         var visitedPaths: Set<String> = []
 
         var sourceURLs: [URL] = []
+
+        var failures: [(URL, any Error)] = []
 
         while let url = pendingURLs.popLast() {
             guard visitedPaths.insert(url.standardizedFileURL.path).inserted else {
@@ -138,11 +192,21 @@ final class LibraryViewService {
                     sourceURLs.append(url)
                 }
             } catch {
-                recordImportFailure(error, url, "Read Import Source", &failures)
+                failures.append((url, error))
             }
         }
 
-        return sourceURLs
+        return (sourceURLs, failures)
+    }
+
+    private static func importReadFailures(_ readFailures: [(URL, any Error)]) -> [String] {
+        var failures: [String] = []
+
+        for (url, error) in readFailures {
+            recordImportFailure(error, url, "Read Import Source", &failures)
+        }
+
+        return failures
     }
 
     private static func recordImportFailure(_ error: Error, _ url: URL, _ operation: String, _ failures: inout [String]) {
@@ -272,20 +336,29 @@ final class LibraryViewService {
         }
     }
 
-    static func requestDeletion(_ libraryViewState: LibraryViewState, _ modelContext: ModelContext, _ pdfFile: PDFFile, _ librarySyncService: LibrarySyncService) {
+    static func requestDeletion(_ libraryViewState: LibraryViewState, _ modelContext: ModelContext, _ pdfFile: PDFFile, _ librarySyncService: LibrarySyncService, allVersions: Bool = true) {
         
         guard pdfFile.modelContext === modelContext, !pdfFile.isDeleted else {
             return
         }
 
         do {
+            
+            // settings
             let settings = try LibrarySyncSettings.settings(modelContext)
 
-            let pdfFiles = try modelContext.fetch(FetchDescriptor<PDFFile>()).filter {
-                !$0.isDeleted
-            }
+            // versions
+            let versions: [PDFFile]
 
-            let versions = SnapshotHistoryService.versions(pdfFile, pdfFiles).map(\.pdfFile)
+            if allVersions {
+                let pdfFiles = try modelContext.fetch(FetchDescriptor<PDFFile>()).filter {
+                    !$0.isDeleted
+                }
+
+                versions = SnapshotHistoryService.versions(pdfFile, pdfFiles).map(\.pdfFile)
+            } else {
+                versions = [pdfFile]
+            }
 
             if settings?.confirmBeforeDeleting ?? true {
                 libraryViewState.pendingDeletionPDFFiles = versions
