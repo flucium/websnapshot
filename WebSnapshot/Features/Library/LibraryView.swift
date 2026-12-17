@@ -199,6 +199,8 @@ struct LibraryView:View {
             VStack {
                 searchControlsView()
 
+                favoriteFilterView()
+
                 if libraryContentState.pendingCount > 0 {
                     
                     HStack {
@@ -395,7 +397,11 @@ struct LibraryView:View {
     }
 
     private func matchesLibraryFilters(_ pdfFile: PDFFile, _ title: String) -> Bool {
-        
+
+        guard !libraryViewState.showFavoritesOnly || pdfFile.isFavorite == true else {
+            return false
+        }
+
         let selectedTag = showLibraryTags ? libraryViewState.selectedTag : .all
         
         let matchesSelectedTag = switch selectedTag {
@@ -499,6 +505,21 @@ struct LibraryView:View {
         .labelsHidden()
     }
 
+    private func favoriteFilterView() -> some View {
+        
+        Picker("Favorite filter", selection: $libraryViewState.showFavoritesOnly) {
+            Text("All").tag(false)
+
+            Text("Favorite").tag(true)
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .fixedSize(horizontal: true, vertical: false)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal)
+        
+    }
+
     private func pdfListView(_ pdfFiles: [PDFFile], _ rows: [PDFRow]) -> some View{
         
         let selection = Binding<SnapshotHistoryService.GroupID?> {
@@ -544,6 +565,12 @@ struct LibraryView:View {
         }
         .onExitCommand {
             libraryViewState.selectedPDFRowID = nil
+        }
+        .overlay {
+            if libraryViewState.showFavoritesOnly, rows.isEmpty {
+                Text("No favorite PDFs found.")
+                    .foregroundStyle(.secondary)
+            }
         }
     }
 
@@ -630,7 +657,13 @@ struct LibraryView:View {
 
         return VStack(alignment: .leading, spacing: 6) {
             
-            Text(row.title)
+            HStack(spacing: 8) {
+                Text(row.title)
+
+                Spacer(minLength: 0)
+
+                favoriteButton(pdfFile)
+            }
 
             if libraryViewState.downloadingPDFs.contains(pdfFile.persistentModelID) {
                 
@@ -672,6 +705,24 @@ struct LibraryView:View {
             }
             
         }
+    }
+
+    private func favoriteButton(_ pdfFile: PDFFile) -> some View {
+
+        let isFavorite = pdfFile.isFavorite == true
+
+        let action = isFavorite ? "Remove from Favorites" : "Add to Favorites"
+
+        return Button {
+            
+            LibraryViewService.toggleFavorite(libraryViewState, modelContext, pdfFile)
+            
+        } label: {
+            Image(systemName: isFavorite ? "star.fill" : "star")
+        }
+        .buttonStyle(.borderless)
+        .help(action)
+        .accessibilityLabel(Text(action))
     }
 
     @ViewBuilder
