@@ -191,6 +191,8 @@ enum StorageSettingsService {
         
         try librarySyncService.requireReady()
         
+        try librarySyncService.requireNoPDFImport()
+        
         if try LibrarySyncService.isEnabled(modelContext), storage != .fixed {
         
             throw AppError.error("Storage is fixed to iCloud Drive/websnapshot while Sync is on.")
@@ -211,6 +213,8 @@ enum StorageSettingsService {
     static func saveFixedStorage(_ modelContext: ModelContext,_ url: URL, _ librarySyncService: LibrarySyncService) throws {
         
         try librarySyncService.requireReady()
+        
+        try librarySyncService.requireNoPDFImport()
         
         if try LibrarySyncService.isEnabled(modelContext) {
             throw AppError.error("The storage folder cannot be changed while Sync is on.")
