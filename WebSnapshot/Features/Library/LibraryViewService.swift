@@ -5,6 +5,23 @@ import Translation
 
 @MainActor
 final class LibraryViewService {
+
+    static func toggleFavorite(_ libraryViewState: LibraryViewState, _ modelContext: ModelContext, _ pdfFile: PDFFile) {
+
+        let previousValue = pdfFile.isFavorite
+
+        pdfFile.isFavorite = previousValue != true
+
+        do {
+            
+            try modelContext.save()
+            
+        } catch {
+            pdfFile.isFavorite = previousValue
+
+            handle(error, "Favorite Could Not Be Updated", "Update PDF favorite", libraryViewState)
+        }
+    }
     
     static func importPDFs(_ libraryViewState: LibraryViewState, _ modelContext: ModelContext, _ librarySyncService: LibrarySyncService) {
 
@@ -150,6 +167,8 @@ final class LibraryViewService {
             }
 
             libraryViewState.searchText = ""
+
+            libraryViewState.showFavoritesOnly = false
 
             libraryViewState.selectedTag = .all
 
