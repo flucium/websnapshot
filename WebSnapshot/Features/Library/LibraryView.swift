@@ -5,7 +5,7 @@ import AppKit
 
 struct LibraryView:View {
 
-    @StateObject private var libraryViewState = LibraryViewState()
+    @ObservedObject var libraryViewState: LibraryViewState
     
     @StateObject private var libraryPDFFileMonitor = LibraryPDFFileMonitor()
 
@@ -25,9 +25,9 @@ struct LibraryView:View {
 
     @Environment(\.showLibraryTags) private var showLibraryTags
 
-    @Query private var pdfFiles: [PDFFile]
-    
-    @Query private var pdfTags: [PDFTag]
+    @Query(sort: \PDFFile.addedAt, order: .reverse) private var pdfFiles: [PDFFile]
+
+    @State private var sortByTitle = false
 
     @Query private var storageSettings: [StorageSettings]
 
@@ -45,19 +45,19 @@ struct LibraryView:View {
         
         let title: String
 
+        let versionCount: Int
+
         var id: SnapshotHistoryService.GroupID {
             SnapshotHistoryService.GroupID(pdfFile)
         }
     }
 
     var body: some View {
-        let existingFiles = existingPDFFiles
-        
-        let rows = displayedPDFRows(existingFiles)
-
-        return Group {
+        Group {
             if libraryViewState.selectedPDFFile == nil {
-                libraryContentView(existingFiles, rows)
+                let existingFiles = existingPDFFiles
+
+                libraryContentView(existingFiles, displayedPDFRows(existingFiles))
             } else {
                 pdfView()
             }
@@ -68,21 +68,6 @@ struct LibraryView:View {
             libraryViewState.cancelOpeningPDF()
             
             libraryViewState.cancelTranslation()
-        }
-        .onChange(of: availableTagNames) {
-            _, names in
-            
-            if case .tag(let selectedName) = libraryViewState.selectedTag, names.contains(selectedName) == false {
-                libraryViewState.selectedTag = .all
-            }
-            
-        }
-        .onChange(of: rows.map { $0.pdfFile.persistentModelID }) {
-            
-            if libraryViewState.selectedPDFRowID != nil, selectedPDFRow(existingFiles, rows) == nil {
-                libraryViewState.selectedPDFRowID = nil
-            }
-            
         }
         .task(id: monitoredPDFFiles) {
             
@@ -201,15 +186,16 @@ struct LibraryView:View {
         }
 
         return HSplitView {
-            
-            if showLibraryTags {
-                tagSidebar()
-            }
+            VStack(spacing: 0) {
+                listHeader(rows)
 
-            VStack {
-                searchControlsView()
+                Divider()
 
-                favoriteFilterView()
+                if librarySyncService.isImportingPDFs {
+                    ProgressView("Importing PDFs…")
+                        .controlSize(.small)
+                        .padding(8)
+                }
 
                 if libraryContentState.pendingCount > 0 {
                     
@@ -245,37 +231,30 @@ struct LibraryView:View {
                     .padding(.horizontal)
                 }
 
-                HStack {
-                    
-                    // Import PDF files
-                    Button("Import PDFs…") {
-                        LibraryViewService.importPDFs(libraryViewState, modelContext, librarySyncService)
-                    }
-                    .disabled(librarySyncService.isImportingPDFs)
+                ScrollViewReader {
+                    proxy in
 
-                    // isImportingPDFs
-                    if librarySyncService.isImportingPDFs {
-                        ProgressView("Importing PDFs…").controlSize(.small)
-                    }
+                    pdfListView(pdfFiles, rows)
+                        .onChange(of: rows.map { $0.pdfFile.persistentModelID }, initial: true) {
+                            if let destination = libraryViewState.pendingSavedPDFURL {
+                                let url = destination.standardizedFileURL
 
-                    // Export PDF file
-                    Button("Export PDF…") {
-                        
-                        if let selectedPDF {
-                            LibraryViewService.exportPDF(libraryViewState, selectedPDF, modelContext, librarySyncService)
+                                if let file = pdfFiles.first(where: { $0.url.standardizedFileURL == url }) {
+                                    libraryViewState.selectSnapshotVersion(file)
+
+                                    proxy.scrollTo(SnapshotHistoryService.GroupID(file), anchor: .center)
+                                } else {
+                                    libraryViewState.appError = .notFound("The saved PDF could not be found in the library.")
+                                }
+
+                                libraryViewState.pendingSavedPDFURL = nil
+                            } else if libraryViewState.selectedPDFRowID != nil, selectedPDFRow(pdfFiles, rows) == nil {
+                                libraryViewState.selectedPDFRowID = nil
+                            }
                         }
-                        
-                    }
-                    .disabled(selectedPDF == nil)
-
-                    Spacer()
                 }
-                .padding(.horizontal)
 
-                pdfListView(pdfFiles, rows)
-                
-                // Details
-                if showLibraryDetails, let selectedPDF, let snapshotHistoryViewState {
+                if showLibraryDetails.wrappedValue, let selectedPDF, let snapshotHistoryViewState {
                     
                     Divider()
                     
@@ -286,8 +265,35 @@ struct LibraryView:View {
             }
             .frame(minWidth: 300, maxWidth: .infinity, maxHeight: .infinity)
 
-            if showLibraryHistory {
+            if showLibraryHistory.wrappedValue {
                 snapshotHistorySidebar(snapshotHistoryViewState)
+            }
+        }
+        .navigationTitle("Library")
+        .toolbar {
+            ToolbarItem(placement: .principal) {
+                searchControlsView()
+            }
+
+            ToolbarItemGroup(placement: .primaryAction) {
+                Button("Import", systemImage: "tray.and.arrow.down") {
+                    LibraryViewService.importPDFs(libraryViewState, modelContext, librarySyncService)
+                }
+                .labelStyle(.titleAndIcon)
+                .disabled(librarySyncService.isImportingPDFs)
+                .help("Import PDFs…")
+
+                documentActions(selectedPDF)
+
+                Toggle("Details", systemImage: "info.circle", isOn: showLibraryDetails)
+                    .toggleStyle(.button)
+                    .labelStyle(.iconOnly)
+                    .help("Show or hide PDF details")
+
+                Toggle("Version History", systemImage: "clock.arrow.circlepath", isOn: showLibraryHistory)
+                    .toggleStyle(.button)
+                    .labelStyle(.iconOnly)
+                    .help("Show or hide version history")
             }
         }
     }
@@ -306,8 +312,7 @@ struct LibraryView:View {
                 
             } else {
                 VStack(alignment: .leading, spacing: 8) {
-                
-                    Text("Version History")
+                    Label("Version History", systemImage: "clock.arrow.circlepath")
                         .font(.headline)
 
                     Text("Select a PDF to see its version history.")
@@ -320,6 +325,15 @@ struct LibraryView:View {
         }
         .frame(minWidth: 215, idealWidth: 250, maxWidth: 304, maxHeight: .infinity, alignment: .topLeading)
         .background(Color(nsColor: .windowBackgroundColor))
+        .overlay(alignment: .topTrailing) {
+            Button("Close History", systemImage: "xmark") {
+                showLibraryHistory.wrappedValue = false
+            }
+            .buttonStyle(.plain)
+            .labelStyle(.iconOnly)
+            .help("Close version history")
+            .padding(12)
+        }
         
     }
 
@@ -358,32 +372,10 @@ struct LibraryView:View {
         }
     }
 
-    private var availableTags: [PDFTag] {
-        
-        let existingFileIDs = Set(existingPDFFiles.map(\.persistentModelID))
-
-        return pdfTags.filter {
-            tag in
-            
-            tag.pdfFiles.contains {
-                existingFileIDs.contains($0.persistentModelID)
-            }
-            
-        }
-        .sorted {
-            $0.name.localizedStandardCompare($1.name) == .orderedAscending
-        }
-    }
-
-    private var availableTagNames: [String] {
-        availableTags.map(\.normalizedName)
-    }
-    
     private func displayedPDFRows(_ pdfFiles: [PDFFile]) -> [PDFRow] {
         
-        SnapshotHistoryService.groups(pdfFiles).compactMap {
-            versions in
-            
+        let rows = SnapshotHistoryService.groups(pdfFiles).compactMap {
+            versions -> PDFRow? in
             guard let title = SnapshotHistoryService.displayFileName(versions, libraryViewState.fileURL) else {
                 return nil
             }
@@ -402,8 +394,16 @@ struct LibraryView:View {
                 }
             }
 
-            return PDFRow(pdfFile: selectedVersion ?? pdfFile, title: title)
+            return PDFRow(pdfFile: selectedVersion ?? pdfFile, title: title, versionCount: versions.count)
         }
+
+        if sortByTitle {
+            return rows.sorted {
+                $0.title.localizedStandardCompare($1.title) == .orderedAscending
+            }
+        }
+
+        return rows
     }
 
     private func matchesLibraryFilters(_ pdfFile: PDFFile, _ title: String) -> Bool {
@@ -412,7 +412,7 @@ struct LibraryView:View {
             return false
         }
 
-        let selectedTag = showLibraryTags ? libraryViewState.selectedTag : .all
+        let selectedTag = showLibraryTags.wrappedValue ? libraryViewState.selectedTag : .all
         
         let matchesSelectedTag = switch selectedTag {
 
@@ -446,88 +446,127 @@ struct LibraryView:View {
         }
     }
 
-    private func tagSidebar() -> some View {
-        
-        List(selection: $libraryViewState.selectedTag) {
-            Section("Tags") {
-        
-                Label("All PDFs", systemImage: "square.stack")
-                    .tag(LibraryViewState.TagSelection.all)
-
-                Label("Untagged", systemImage: "tag.slash")
-                    .tag(LibraryViewState.TagSelection.untagged)
-
-                ForEach(availableTags) {
-                    tag in
-                    
-                    Label(tag.name, systemImage: "tag")
-                        .tag(LibraryViewState.TagSelection.tag(tag.normalizedName))
-                }
-                
-            }
-            
-        }
-        .listStyle(.plain)
-        .scrollContentBackground(.hidden)
-        .frame(minWidth: 165, idealWidth: 205, maxWidth: 260)
-        .background(Color(nsColor: .windowBackgroundColor))
-    }
-
     private func searchControlsView() -> some View {
-        ViewThatFits(in: .horizontal) {
-            
-            HStack(spacing: 8) {
-            
-                searchTextFieldView()
-                    .frame(minWidth: 160, maxWidth: .infinity)
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass")
+                .accessibilityHidden(true)
 
-                searchTextModeView()
-                    .fixedSize(horizontal: true, vertical: false)
-            
+            TextField("Search PDFs", text: $libraryViewState.searchText)
+                .textFieldStyle(.plain)
+
+            if !libraryViewState.searchText.isEmpty {
+                Button("Clear Search", systemImage: "xmark.circle.fill") {
+                    libraryViewState.searchText = String()
+                }
+                .labelStyle(.iconOnly)
+                .buttonStyle(.plain)
+                .help("Clear search")
             }
 
-            VStack(alignment: .leading, spacing: 8) {
-                searchTextFieldView()
+            Menu {
+                Picker("Search in", selection: $libraryViewState.selectedSearchMode) {
+                    ForEach(LibrarySearchMode.allCases, id: \.self) {
+                        mode in
 
-                searchTextModeView()
+                        Text(mode.title).tag(mode)
+                    }
+                }
+                .pickerStyle(.inline)
+
+                Divider()
+
+                Toggle("Favorites Only", systemImage: "star", isOn: $libraryViewState.showFavoritesOnly)
+
+                Toggle("Show Tags", systemImage: "tag", isOn: showLibraryTags)
+            } label: {
+                if libraryViewState.selectedSearchMode == .all {
+                    Image(systemName: "chevron.down")
+                } else {
+                    Text(libraryViewState.selectedSearchMode.title)
+                }
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .accessibilityLabel("Search and filter options")
+            .help("Search and filter options")
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .frame(minWidth: 150, idealWidth: 300, maxWidth: 520)
+        .background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
+    }
+
+    private func listTitle(_ rows: [PDFRow]) -> String {
+        if !libraryViewState.searchText.isEmpty {
+            return "Search Results"
+        }
+
+        if libraryViewState.showFavoritesOnly {
+            return "Favorites"
+        }
+
+        if showLibraryTags.wrappedValue {
+            switch libraryViewState.selectedTag {
+            case .all:
+                break
+            case .untagged:
+                return "Untagged"
+            case .tag(let name):
+                return rows.first?.pdfFile.tags.first(where: { $0.normalizedName == name })?.name ?? name
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+
+        return "All PDFs"
+    }
+
+    private func listHeader(_ rows: [PDFRow]) -> some View {
+        HStack(spacing: 10) {
+            Text(listTitle(rows))
+                .font(.headline)
+                .lineLimit(1)
+
+            if libraryViewState.showFavoritesOnly || !libraryViewState.searchText.isEmpty || (showLibraryTags.wrappedValue && libraryViewState.selectedTag != .all) {
+                Button("Clear Filters") {
+                    libraryViewState.resetFilters()
+                }
+                .buttonStyle(.link)
+                .fixedSize()
+            }
+
+            Spacer()
+
+            Picker("Sort by", selection: $sortByTitle) {
+                Text("Date Added").tag(false)
+
+                Text("Title").tag(true)
+            }
+            .labelsHidden()
+            .pickerStyle(.menu)
+            .fixedSize()
+        }
         .padding(.horizontal)
-        .padding(.top, 10)
+        .padding(.vertical, 10)
     }
 
-    private func searchTextFieldView() -> some View {
-        TextField("Search", text: $libraryViewState.searchText)
-            .textFieldStyle(.roundedBorder)
-    }
-
-    private func searchTextModeView() -> some View {
-        Picker("Search mode", selection: $libraryViewState.selectedSearchMode) {
-            ForEach(LibrarySearchMode.allCases, id: \.self) {
-                searchMode in
-                
-                Text(searchMode.title)
-                    .tag(searchMode)
+    private func documentActions(_ pdfFile: PDFFile?) -> some View {
+        Group {
+            Button("Export PDF…", systemImage: "tray.and.arrow.up") {
+                if let pdfFile {
+                    LibraryViewService.exportPDF(libraryViewState, pdfFile, modelContext, librarySyncService)
+                }
             }
-        }
-        .pickerStyle(.segmented)
-        .labelsHidden()
-    }
+            .help("Export PDF…")
 
-    private func favoriteFilterView() -> some View {
-        
-        Picker("Favorite filter", selection: $libraryViewState.showFavoritesOnly) {
-            Text("All").tag(false)
-
-            Text("Favorite").tag(true)
+            Button("Edit Tags…", systemImage: "tag") {
+                if let pdfFile {
+                    editTags(pdfFile)
+                }
+            }
+            .help("Edit tags…")
         }
-        .pickerStyle(.segmented)
-        .labelsHidden()
-        .fixedSize(horizontal: true, vertical: false)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal)
-        
+        .labelStyle(.iconOnly)
+        .disabled(pdfFile == nil)
     }
 
     private func pdfListView(_ pdfFiles: [PDFFile], _ rows: [PDFRow]) -> some View{
@@ -556,7 +595,7 @@ struct LibraryView:View {
                 $0.id == id
             }) {
                 
-                pdfRowMenu(row.pdfFile)
+                pdfRowMenu(row)
                 
             }
             
@@ -577,9 +616,16 @@ struct LibraryView:View {
             libraryViewState.selectedPDFRowID = nil
         }
         .overlay {
-            if libraryViewState.showFavoritesOnly, rows.isEmpty {
-                Text("No favorite PDFs found.")
-                    .foregroundStyle(.secondary)
+            if rows.isEmpty {
+                if pdfFiles.isEmpty {
+                    ContentUnavailableView("No PDFs Yet", systemImage: "books.vertical", description: Text("Save a webpage in Fetch or import a PDF."))
+                } else if !libraryViewState.searchText.isEmpty {
+                    ContentUnavailableView.search(text: libraryViewState.searchText)
+                } else if libraryViewState.showFavoritesOnly && (!showLibraryTags.wrappedValue || libraryViewState.selectedTag == .all) {
+                    ContentUnavailableView("No Favorites Yet", systemImage: "star", description: Text("Click the star beside a PDF to add it to Favorites."))
+                } else {
+                    ContentUnavailableView("No Matching PDFs", systemImage: "line.3.horizontal.decrease.circle", description: Text("Clear the filters to see all PDFs."))
+                }
             }
         }
     }
@@ -665,52 +711,79 @@ struct LibraryView:View {
         
         let pdfFile = row.pdfFile
 
-        return VStack(alignment: .leading, spacing: 6) {
-            
-            HStack(spacing: 8) {
+        let tags = rowTags(pdfFile)
+
+        return HStack(spacing: 14) {
+            PDFThumbnailView(pdfFile: pdfFile, storageSettings: storageSettings.first, isAvailable: libraryViewState.fileAvailability(pdfFile) == .available)
+                .id(libraryViewState.fileURL(pdfFile))
+
+            VStack(alignment: .leading, spacing: 6) {
                 Text(row.title)
+                    .font(.headline)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .help(row.title)
 
-                Spacer(minLength: 0)
-
-                favoriteButton(pdfFile)
-            }
-
-            if libraryViewState.downloadingPDFs.contains(pdfFile.persistentModelID) {
-                
-                Text("Downloading from iCloud…").font(.caption).foregroundStyle(.secondary)
-                
-            } else if pdfFile.syncRelativePath != nil, libraryViewState.fileAvailability(pdfFile) != .available {
-                
-                Text("In iCloud — open or preview to download").font(.caption).foregroundStyle(.secondary)
-                
-            }
-
-            if pdfFile.tags.isEmpty == false {
                 HStack(spacing: 6) {
-                    ForEach(rowTags(pdfFile)) {
-                        tag in
-                        
-                        PDFTagBadge(tag.name)
+                    if let host = pdfFile.sourceURL?.host {
+                        Text(host)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
                     }
 
-                    if pdfFile.tags.count > rowTags(pdfFile).count {
-                        
-                        Text("+\(pdfFile.tags.count - rowTags(pdfFile).count)")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                        
+                    if let addedAt = pdfFile.addedAt {
+                        Text(addedAt, format: .dateTime.year().month().day().hour().minute())
+                            .lineLimit(1)
+                    }
+
+                    if row.versionCount > 1 {
+                        Label("\(row.versionCount)", systemImage: "clock.arrow.circlepath")
+                            .accessibilityLabel("\(row.versionCount) versions")
+                            .fixedSize()
+                    }
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
+                if libraryViewState.downloadingPDFs.contains(pdfFile.persistentModelID) {
+                    Label("Downloading from iCloud…", systemImage: "icloud.and.arrow.down")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else if pdfFile.syncRelativePath != nil, libraryViewState.fileAvailability(pdfFile) != .available {
+                    Label("Open or preview to download", systemImage: "icloud")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+
+                if !tags.isEmpty {
+                    HStack(spacing: 6) {
+                        ForEach(tags) {
+                            tag in
+
+                            PDFTagBadge(tag.name)
+                        }
+
+                        if pdfFile.tags.count > tags.count {
+                            Text("+\(pdfFile.tags.count - tags.count)")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .fixedSize()
+                        }
                     }
                 }
             }
+
+            Spacer(minLength: 0)
+
+            favoriteButton(pdfFile)
         }
+        .padding(.vertical, 8)
         .frame(maxWidth: .infinity, alignment: .leading)
         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
             
-            Button("Delete", role: .destructive) {
-                LibraryViewService.requestDeletion(libraryViewState, modelContext, pdfFile, librarySyncService)
-            }
+            deleteButton(row)
 
-            Button("Copy File Path") {
+            Button("Copy File Path", systemImage: "doc.on.doc") {
                 LibraryViewService.copyFilePath(libraryViewState, pdfFile)
             }
             
@@ -729,20 +802,29 @@ struct LibraryView:View {
             
         } label: {
             Image(systemName: isFavorite ? "star.fill" : "star")
+                .font(.title3)
+                .foregroundStyle(isFavorite ? Color.orange : Color.secondary)
         }
         .buttonStyle(.borderless)
         .help(action)
         .accessibilityLabel(Text(action))
     }
 
+    private func deleteButton(_ row: PDFRow) -> some View {
+        Button(row.versionCount > 1 ? "Delete All Versions" : "Delete PDF", systemImage: "trash", role: .destructive) {
+            LibraryViewService.requestDeletion(libraryViewState, modelContext, row.pdfFile, librarySyncService)
+        }
+    }
+
     @ViewBuilder
-    private func pdfRowMenu(_ pdfFile: PDFFile) -> some View {
-        
-        Button("Open PDF") {
+    private func pdfRowMenu(_ row: PDFRow) -> some View {
+        let pdfFile = row.pdfFile
+
+        Button("Open PDF", systemImage: "doc") {
             LibraryViewService.openPDF(libraryViewState, modelContext, pdfFile, librarySyncService)
         }
 
-        Button("Preview") {
+        Button("Preview", systemImage: "eye") {
             guard let requestPDFPreview else {
                 return
             }
@@ -753,63 +835,79 @@ struct LibraryView:View {
         }
         .disabled(requestPDFPreview == nil)
         
-        // <Edit, Export, CopyFilePath, Delete Buttons>
-        Button("Edit Tags…") {
+        Divider()
+
+        Button("Edit Tags…", systemImage: "tag") {
             editTags(pdfFile)
         }
 
-        Button("Export PDF…") {
+        Button("Export PDF…", systemImage: "tray.and.arrow.up") {
             LibraryViewService.exportPDF(libraryViewState, pdfFile, modelContext, librarySyncService)
         }
 
-        Button("Copy File Path") {
+        Button("Copy File Path", systemImage: "doc.on.doc") {
             LibraryViewService.copyFilePath(libraryViewState, pdfFile)
         }
 
-        Button("Delete", role: .destructive) {
-            LibraryViewService.requestDeletion(libraryViewState, modelContext, pdfFile, librarySyncService)
-        }
-        // </Edit, Export, CopyFilePath, Delete Buttons>
+        Divider()
+
+        deleteButton(row)
     }
 
-    func pdfView() -> some View{
-        
-        VStack(spacing: 8){
-            if let selectedPDFFile = libraryViewState.selectedPDFFile{
-                
-                let snapshotHistoryViewState = SnapshotHistoryViewService.makeState(selectedPDFFile, existingPDFFiles)
+    @ViewBuilder
+    private func pdfView() -> some View {
+        if let selectedPDFFile = libraryViewState.selectedPDFFile {
+            let snapshotHistoryViewState = SnapshotHistoryViewService.makeState(selectedPDFFile, existingPDFFiles)
 
-                let title = displayFileName(selectedPDFFile, snapshotHistoryViewState)
+            let title = displayFileName(selectedPDFFile, snapshotHistoryViewState)
 
-                HStack {
-                    // <Back, Translation Buttons>
-                    Button("Back",action: {
+            ZStack(alignment: .trailing) {
+                LibraryPDFView(selectedPDFFile.resolvedURL, libraryViewState)
+
+                TranslationResultView(text: libraryViewState.translatedText) {
+                    libraryViewState.isTranslationPresented = false
+                }
+                .frame(width: 500)
+                .background(.background)
+                .opacity(libraryViewState.isTranslationPresented ? 1 : 0)
+                .allowsHitTesting(libraryViewState.isTranslationPresented)
+                .accessibilityHidden(!libraryViewState.isTranslationPresented)
+            }
+            .navigationTitle(title)
+            .toolbar {
+                ToolbarItem(placement: .navigation) {
+                    Button("Back", systemImage: "chevron.backward") {
                         LibraryViewService.closeDisplayedPDF(libraryViewState)
-                    })
-                    
-                    Menu("Translation") {
+                    }
+                    .labelStyle(.iconOnly)
+                    .help("Back to Library")
+                }
+
+                ToolbarItemGroup(placement: .primaryAction) {
+                    if libraryViewState.isTranslating {
+                        ProgressView("Translating…")
+                            .controlSize(.small)
+                    }
+
+                    Menu("Translate", systemImage: "character.bubble") {
                         Button("Japanese") {
-                            LibraryViewService.startTranslation(libraryViewState,.japanese)
+                            LibraryViewService.startTranslation(libraryViewState, .japanese)
                         }
 
                         Button("English") {
-                            LibraryViewService.startTranslation(libraryViewState,.english)
+                            LibraryViewService.startTranslation(libraryViewState, .english)
                         }
                     }
+                    .labelStyle(.titleAndIcon)
                     .disabled(libraryViewState.isTranslating || libraryViewState.displayedPDFData == nil)
-                    // </Back, Translation Buttons>
-                    
-                    Text(title)
-                        .lineLimit(1)
-                    
-                    Spacer()
-                    
-                    // History
+                    .help("Translate the current page")
+
                     if snapshotHistoryViewState.hasHistory {
-                        
-                        Button("History") {
-                            libraryViewState.showSnapshotHistory = true
+                        Button("Version History", systemImage: "clock.arrow.circlepath") {
+                            libraryViewState.showSnapshotHistory.toggle()
                         }
+                        .labelStyle(.iconOnly)
+                        .help("Version history")
                         .popover(isPresented: $libraryViewState.showSnapshotHistory) {
                             SnapshotHistoryView(snapshotHistoryViewState, .popover) {
                                 pdfFile in
@@ -817,44 +915,26 @@ struct LibraryView:View {
                                 SnapshotHistoryViewService.openVersion(libraryViewState, modelContext, pdfFile, librarySyncService)
                             }
                         }
-                        
-                    }
-                    
-                    // <Export, Edit Tags, Delete Buttons>
-                    Button("Export PDF…") {
-                        LibraryViewService.exportPDF(libraryViewState, selectedPDFFile, modelContext, librarySyncService)
                     }
 
-                    Button("Edit Tags") {
-                        editTags(selectedPDFFile)
-                    }
-                    
-                    Button("Delete", role: .destructive,action: {
-                        LibraryViewService.requestDeletion(libraryViewState, modelContext, selectedPDFFile, librarySyncService, allVersions: false)
-                    })
-                    // </Export, Edit Tags, Delete Buttons>
-                    
-                }
-                .padding(.horizontal)
-                .padding(.top, 8)
-                
-                ZStack(alignment: .trailing) {
-                    
-                    LibraryPDFView(selectedPDFFile.resolvedURL,libraryViewState)
+                    documentActions(selectedPDFFile)
 
-                    TranslationResultView(
-                        text: libraryViewState.translatedText, close: {
-                            libraryViewState.isTranslationPresented = false
+                    Menu("More", systemImage: "ellipsis.circle") {
+                        Button("Copy File Path", systemImage: "doc.on.doc") {
+                            LibraryViewService.copyFilePath(libraryViewState, selectedPDFFile)
                         }
-                    )
-                    .frame(width: 500)
-                    .background(.background)
-                    .opacity(libraryViewState.isTranslationPresented ? 1 : 0)
-                    .allowsHitTesting(libraryViewState.isTranslationPresented)
-                    .accessibilityHidden(libraryViewState.isTranslationPresented == false)
+
+                        Divider()
+
+                        Button("Delete This Version", systemImage: "trash", role: .destructive) {
+                            LibraryViewService.requestDeletion(libraryViewState, modelContext, selectedPDFFile, librarySyncService, allVersions: false)
+                        }
+                    }
+                    .labelStyle(.iconOnly)
+                    .menuIndicator(.hidden)
+                    .help("More actions")
                 }
             }
-            
         }
     }
 
@@ -875,9 +955,152 @@ struct LibraryView:View {
     private func rowTags(_ pdfFile: PDFFile) -> [PDFTag] {
         Array(pdfFile.tags.sorted {
             $0.name.localizedStandardCompare($1.name) == .orderedAscending
-        }.prefix(5))
+        }.prefix(3))
     }
 
+}
+
+struct LibrarySidebar: View {
+    @ObservedObject var libraryViewState: LibraryViewState
+
+    @Environment(\.showLibraryTags) private var showLibraryTags
+
+    @Query private var pdfTags: [PDFTag]
+
+    private var availableTags: [PDFTag] {
+        pdfTags.filter {
+            tag in
+
+            tag.pdfFiles.contains {
+                !$0.isDeleted && libraryViewState.fileAvailability($0) != .missing
+            }
+        }
+        .sorted {
+            $0.name.localizedStandardCompare($1.name) == .orderedAscending
+        }
+    }
+
+    var body: some View {
+        let tags = availableTags
+
+        Section("Library") {
+            sidebarButton("All PDFs", "square.stack", !libraryViewState.showFavoritesOnly && (!showLibraryTags.wrappedValue || libraryViewState.selectedTag == .all)) {
+                libraryViewState.resetFilters()
+            }
+
+            sidebarButton("Favorites", "star", libraryViewState.showFavoritesOnly) {
+                libraryViewState.showFavoritesOnly.toggle()
+            }
+
+            if showLibraryTags.wrappedValue {
+                tagButton("Untagged", "tag.slash", .untagged)
+            }
+        }
+
+        if showLibraryTags.wrappedValue {
+            Section("Tags") {
+                ForEach(tags) {
+                    tag in
+
+                    tagButton(tag.name, "tag", .tag(tag.normalizedName))
+                }
+            }
+            .onChange(of: tags.map(\.normalizedName), initial: true) {
+                _, names in
+
+                if case .tag(let name) = libraryViewState.selectedTag, !names.contains(name) {
+                    libraryViewState.selectedTag = .all
+                }
+            }
+        }
+    }
+
+    private func tagButton(_ title: String, _ symbol: String, _ tag: LibraryViewState.TagSelection) -> some View {
+        let isSelected = libraryViewState.selectedTag == tag
+
+        return sidebarButton(title, symbol, isSelected) {
+            libraryViewState.selectedTag = isSelected ? .all : tag
+        }
+    }
+
+    private func sidebarButton(_ title: String, _ symbol: String, _ isSelected: Bool, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack {
+                Label(title, systemImage: symbol)
+                    .lineLimit(1)
+
+                Spacer()
+
+                if isSelected {
+                    Image(systemName: "checkmark")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(Color.accentColor)
+                        .accessibilityHidden(true)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .selectionDisabled()
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+}
+
+private struct PDFThumbnailView: View {
+    let pdfFile: PDFFile
+
+    let storageSettings: StorageSettings?
+
+    let isAvailable: Bool
+
+    @State private var thumbnail: CGImage?
+
+    var body: some View {
+        ZStack {
+            if isAvailable, let thumbnail {
+                Image(decorative: thumbnail, scale: 2)
+                    .resizable()
+                    .scaledToFit()
+            } else {
+                Image(systemName: "doc.richtext")
+                    .font(.title)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .frame(width: 56, height: 70)
+        .background(Color(nsColor: .textBackgroundColor))
+        .clipShape(RoundedRectangle(cornerRadius: 3))
+        .overlay {
+            RoundedRectangle(cornerRadius: 3)
+                .stroke(.quaternary)
+        }
+        .accessibilityHidden(true)
+        .task(id: isAvailable ? pdfFile.contentFingerprint ?? "" : nil) {
+            guard isAvailable else {
+                thumbnail = nil
+                return
+            }
+
+            try? await Task.sleep(for: .milliseconds(100))
+
+            guard !Task.isCancelled else {
+                return
+            }
+
+            let request = PDFPreviewRequest(pdfFile, storageSettings)
+
+            guard !request.needsDownload, let url = try? request.url.get() else {
+                thumbnail = nil
+                return
+            }
+
+            let image = try? await PDFThumbnailStore.shared.thumbnail(url, request.syncFolder)
+
+            if !Task.isCancelled {
+                thumbnail = image
+            }
+        }
+    }
 }
 
 private struct TranslationResultView: View {
@@ -894,7 +1117,10 @@ private struct TranslationResultView: View {
 
                 Spacer()
 
-                Button("Close", action: close)
+                Button("Close", systemImage: "xmark", action: close)
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.plain)
+                    .help("Close translation")
             }
             .padding()
 
@@ -975,7 +1201,7 @@ private struct PDFTagBadge: View {
     let librarySyncService = LibrarySyncService()
     let libraryContentService = LibraryContentService(librarySyncService)
 
-    LibraryView()
+    LibraryView(libraryViewState: LibraryViewState())
         .environmentObject(libraryContentService)
         .environmentObject(librarySyncService)
 }
