@@ -1,5 +1,4 @@
 import Foundation
-import Security
 import SwiftData
 
 
@@ -364,19 +363,28 @@ final class FixedStorageOwnership {
         let ownerID: UUID
     }
     
-    private let readOwnerID: () throws -> UUID?
+    private let readOwnerID: @MainActor () throws -> UUID?
     
-    private let createOwnerID: (UUID) throws -> Bool
-    
-    private let deleteOwnerID: () throws -> Void
+    private let deleteOwnerID: @MainActor () throws -> Void
 
+    private let createOwnerID: @MainActor (UUID) throws -> Bool
+    
     static let shared = FixedStorageOwnership()
     
-    init(readOwnerID: @escaping () throws -> UUID? = FixedStorageOwnerKeychain.read, createOwnerID: @escaping (UUID) throws -> Bool = FixedStorageOwnerKeychain.create,
-         deleteOwnerID: @escaping () throws -> Void = FixedStorageOwnerKeychain.delete) {
+    init(readOwnerID: @escaping @MainActor () throws -> UUID? = {
+        try FixedStorageOwnerFile.local.read()
+    },
+         createOwnerID: @escaping @MainActor (UUID) throws -> Bool = {
+        try FixedStorageOwnerFile.local.create($0)
+    },
+         deleteOwnerID: @escaping @MainActor () throws -> Void = {
+        try FixedStorageOwnerFile.local.reset()
+    }) {
         
         self.readOwnerID = readOwnerID
+        
         self.createOwnerID = createOwnerID
+        
         self.deleteOwnerID = deleteOwnerID
         
     }
@@ -528,89 +536,123 @@ final class FixedStorageOwnership {
     
 }
 
-// Keychain
-private nonisolated enum FixedStorageOwnerKeychain {
-    
-    // kSecClass
-    private static var query: [String: Any] {
-        [kSecClass as String: kSecClassGenericPassword,
-         
-         // kSecAttrService
-         kSecAttrService as String: "flucium.WebSnapshot.fixed-storage",
-         
-         // kSecAttrAccount
-         kSecAttrAccount as String: "folder-owner-id",
-         
-         // kSecAttrSynchronizable
-         kSecAttrSynchronizable as String: false,
-         
-         // kSecUseDataProtectionKeychain
-         kSecUseDataProtectionKeychain as String: true]
-        
+@MainActor
+struct FixedStorageOwnerFile {
+
+    private nonisolated struct Record: Codable {
+        let version: Int
+        let ownerID: UUID
     }
 
-    // Keychain API
-    static func read() throws -> UUID? {
-        var query = query
-        
-        query[kSecReturnData as String] = true
-        query[kSecMatchLimit as String] = kSecMatchLimitOne
+    static let local = FixedStorageOwnerFile(directory: URL.applicationSupportDirectory.appendingPathComponent("WebSnapshot", isDirectory: true))
 
-        var result: CFTypeRef?
+    let directory: URL
+
+    func read() throws -> UUID? {
+        do {
+            
+            guard let file = try existingFile() else {
+                return nil
+            }
+
+            guard file.size > 0, file.size <= 4_096 else {
+                throw AppError.error("This Mac’s folder owner ID file is invalid.")
+            }
+
+            let data = try Data(contentsOf: file.url)
+
+            guard let record = try? JSONDecoder().decode(Record.self, from: data), record.version == 1 else {
+                throw AppError.error("This Mac’s folder owner ID file is invalid.")
+            }
+
+            return record.ownerID
+            
+        } catch let error as AppError {
+            throw error
+        } catch {
+            
+            throw AppError.system("This Mac’s folder owner ID could not be read from Application Support.", error.localizedDescription, error)
+            
+        }
+    }
+
+    func create(_ id: UUID) throws -> Bool {
         
-        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        do {
+            
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+
+            var url = try fileURL()
+
+            let data = try JSONEncoder().encode(Record(version: 1, ownerID: id))
+
+            do {
+                
+                try data.write(to: url, options: .withoutOverwriting)
+                
+            } catch let error as CocoaError where error.code == .fileWriteFileExists {
+                return false
+            }
+
+            var values = URLResourceValues()
+            
+            values.isExcludedFromBackup = true
+
+            do {
+                try url.setResourceValues(values)
+            } catch {
+                AppLogger.recordDiagnostic(error.localizedDescription, "Exclude folder owner ID from backup", url)
+            }
+
+            return true
+            
+        } catch let error as AppError {
+            throw error
+        } catch {
+            
+            throw AppError.system("This Mac’s folder owner ID could not be saved in Application Support.", error.localizedDescription, error)
+            
+        }
+    }
+
+    func reset() throws {
         
-        if status == errSecItemNotFound {
+        guard let file = try existingFile() else {
+            return
+        }
+
+        try FileIO.moveToTrash(file.url)
+    }
+
+    private func fileURL() throws -> URL {
+        
+        let values = try directory.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey, .isUbiquitousItemKey])
+
+        guard values.isDirectory == true, values.isSymbolicLink != true, values.isUbiquitousItem != true else {
+            throw AppError.error("The folder owner ID must be stored in a local Application Support directory.")
+        }
+
+        return directory.appendingPathComponent("folder_owner.json")
+    }
+
+    private func existingFile() throws -> (url: URL, size: Int)? {
+        do {
+            
+            let url = try fileURL()
+
+            let values = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .isUbiquitousItemKey, .fileSizeKey])
+
+            guard values.isRegularFile == true, values.isSymbolicLink != true, values.isUbiquitousItem != true, let size = values.fileSize else {
+                
+                throw AppError.error("This Mac’s folder owner ID file is invalid.")
+                
+            }
+
+            return (url, size)
+            
+        } catch where FileIO.isMissingFileError(error) {
             return nil
         }
-
-        guard status == errSecSuccess else {
-            throw keychainError(status)
-        }
-
-        guard let data = result as? Data, let text = String(data: data, encoding: .utf8), let id = UUID(uuidString: text) else {
-            throw AppError.error("The folder owner ID in the Keychain is invalid.")
-        }
-
-        return id
-    }
-    
-    // Keychain API
-    static func create(_ id: UUID) throws -> Bool {
-        
-        var attributes = query
-        
-        // kSecAttrAccessible
-        attributes[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        
-        // kSecValueData
-        attributes[kSecValueData as String] = Data(id.uuidString.utf8)
-
-        let status = SecItemAdd(attributes as CFDictionary, nil)
-        
-        if status == errSecDuplicateItem {
-            return false
-        }
-
-        guard status == errSecSuccess else {
-            throw keychainError(status)
-        }
-
-        return true
-    }
-
-    // Keychain API
-    static func delete() throws {
-        let status = SecItemDelete(query as CFDictionary)
-        guard status == errSecSuccess || status == errSecItemNotFound else {
-            throw keychainError(status)
-        }
-    }
-
-    private static func keychainError(_ status: OSStatus) -> AppError {
-        let message = SecCopyErrorMessageString(status, nil) as String? ?? "Keychain status \(status)"
-        
-        return AppError.system("The folder owner ID could not be accessed in this Mac’s Keychain.", message)
     }
 }
 
