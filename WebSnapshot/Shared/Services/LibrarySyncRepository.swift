@@ -12,7 +12,16 @@ enum LibrarySyncRepository {
                 return nil
             }
 
-            return SyncLocalPDF(id: id, url: (try? pdfFile.resolveURL()) ?? pdfFile.url, addedAt: pdfFile.addedAt, tagNames: [], sharedHash: pdfFile.syncContentHash, relativePath: path, sourceURL: pdfFile.sourceURL, displayFileName: pdfFile.displayFileName)
+            return SyncLocalPDF(
+                id: id,
+                url: (try? pdfFile.resolveURL()) ?? pdfFile.url,
+                sourceURL: pdfFile.sourceURL,
+                addedAt: pdfFile.addedAt,
+                tagNames: [],
+                sharedHash: pdfFile.syncContentHash,
+                displayFileName: pdfFile.displayFileName,
+                relativePath: path
+            )
             
         }
     }
@@ -99,11 +108,18 @@ enum LibrarySyncRepository {
         try pdfFiles.map {
             pdfFile in
             
-            SyncLocalPDF(id: pdfFile.libraryID!, url: try pdfFile.resolveURL(), addedAt: pdfFile.addedAt, tagNames: PDFTagService.tagNames(pdfFile.tags), sharedHash: pdfFile.syncBaselineContentHash, baselineTags: try pdfFile.syncBaselineTags.map {
-                
-                try JSONDecoder().decode([String].self, from: $0)
-                
-            }, sourceURL: pdfFile.sourceURL, displayFileName: pdfFile.displayFileName)
+            SyncLocalPDF(
+                id: pdfFile.libraryID!,
+                url: try pdfFile.resolveURL(),
+                sourceURL: pdfFile.sourceURL,
+                addedAt: pdfFile.addedAt,
+                baselineTags: try pdfFile.syncBaselineTags.map {
+                    try JSONDecoder().decode([String].self, from: $0)
+                },
+                tagNames: PDFTagService.tagNames(pdfFile.tags),
+                sharedHash: pdfFile.syncBaselineContentHash,
+                displayFileName: pdfFile.displayFileName
+            )
             
         }
     }
