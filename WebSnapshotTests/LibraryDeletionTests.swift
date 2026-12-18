@@ -421,9 +421,9 @@ final class LibraryDeletionTests: XCTestCase {
         context.insert(StorageSettings(.fixed))
         try context.save()
 
-        XCTAssertThrowsError(try LibraryService.resetLocalData(context, sync) { _ in
+        XCTAssertThrowsError(try LibraryService.resetLocalData(context, sync, moveFile: { _ in
             throw CocoaError(.fileWriteNoPermission)
-        })
+        }))
 
         let saved = ModelContext(container)
         XCTAssertEqual(try saved.fetchCount(FetchDescriptor<PDFFile>()), 1)

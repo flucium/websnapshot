@@ -420,9 +420,9 @@ nonisolated final class SyncIndexStoreTests: XCTestCase {
             let accessing = remembered.startAccessingSecurityScopedResource()
             defer { if accessing { remembered.stopAccessingSecurityScopedResource() } }
             let recreated = try SyncFileStore.prepareCloudFolder(SyncFileStore.cloudDrive(remembered))
-            let localPDF = SyncLocalPDF(id: id, url: try XCTUnwrap(local[id]), addedAt: nil, tagNames: ["Keep"],
-                                       sharedHash: index.files.first?.location?.contentHash,
-                                       baselineTags: ["Keep"])
+            let localPDF = SyncLocalPDF(id: id, url: try XCTUnwrap(local[id]), addedAt: nil,
+                                       baselineTags: ["Keep"], tagNames: ["Keep"],
+                                       sharedHash: index.files.first?.location?.contentHash)
             let restored = try SyncMigration(root: recreated).prepareEnable([localPDF], UUID(), index.counter)
 
             XCTAssertEqual(recreated.resolvingSymlinksInPath(), cloud.resolvingSymlinksInPath())
