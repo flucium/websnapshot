@@ -92,7 +92,7 @@ final class LibraryViewService {
                 }
             }
 
-            finishImport(libraryViewState, modelContext, importedURLs, sourceURLs.count, failures)
+            showImportSummary(libraryViewState, importedURLs.count, sourceURLs.count, failures, importedURLs.last)
         }
     }
 
@@ -137,7 +137,7 @@ final class LibraryViewService {
             }
         }
 
-        finishImport(libraryViewState, modelContext, importedURLs, sourceURLs.count, failures)
+        showImportSummary(libraryViewState, importedURLs.count, sourceURLs.count, failures, importedURLs.last)
     }
 
     private static func importDirectory(_ modelContext: ModelContext, _ librarySyncService: LibrarySyncService) throws -> URL? {
@@ -159,23 +159,25 @@ final class LibraryViewService {
         }
     }
 
-    private static func finishImport(_ libraryViewState: LibraryViewState, _ modelContext: ModelContext, _ importedURLs: [URL], _ sourceCount: Int, _ failures: [String]) {
-        if let destination = importedURLs.last {
+    static func openImportedPDF(_ libraryViewState: LibraryViewState, _ modelContext: ModelContext, _ destination: URL, _ librarySyncService: LibrarySyncService) {
+        
+        do {
+            
+            let url = destination.standardizedFileURL
 
-            let registeredPDF = try? modelContext.fetch(FetchDescriptor<PDFFile>()).first {
-                $0.url.standardizedFileURL == destination.standardizedFileURL
+            let pdfFile = try modelContext.fetch(FetchDescriptor<PDFFile>()).first {
+                !$0.isDeleted && $0.url.standardizedFileURL == url
             }
 
-            libraryViewState.searchText = ""
+            guard let pdfFile else {
+                throw AppError.notFound("The imported PDF could not be found in the library.")
+            }
 
-            libraryViewState.showFavoritesOnly = false
-
-            libraryViewState.selectedTag = .all
-
-            libraryViewState.selectedPDFRowID = registeredPDF?.persistentModelID
+            openPDF(libraryViewState, modelContext, pdfFile, librarySyncService)
+            
+        } catch {
+            handle(error, "PDF Could Not Be Opened", "Open imported PDF", libraryViewState, destination)
         }
-
-        showImportSummary(libraryViewState, importedURLs.count, sourceCount, failures)
     }
 
     private nonisolated static func pdfsToImport(_ selectedURLs: [URL]) -> (urls: [URL], failures: [(URL, any Error)]) {
@@ -239,28 +241,36 @@ final class LibraryViewService {
         failures.append("\(url.lastPathComponent): \(appError.userMessage)")
     }
 
-    private static func showImportSummary(_ libraryViewState: LibraryViewState, _ importedCount: Int, _ sourceCount: Int, _ failures: [String]) {
+    private static func showImportSummary(_ libraryViewState: LibraryViewState, _ importedCount: Int, _ sourceCount: Int, _ failures: [String], _ destination: URL? = nil) {
 
         let countMessage = importedCount == 1 ? "1 PDF was imported." : "\(importedCount) PDFs were imported."
 
         if failures.isEmpty {
             let message = importedCount == 0 ? "No PDFs were found in the selection." : countMessage
 
-            libraryViewState.alertContent = .importSummary(title: "Import PDFs", message: message)
+            libraryViewState.alertContent = .importSummary(title: "Import PDFs", message: message, destination: destination)
             return
         }
 
+        let title: String
+
         if sourceCount == 1, importedCount == 0, failures.count == 1 {
-            libraryViewState.errorTitle = "PDF Could Not Be Imported"
+            title = "PDF Could Not Be Imported"
         } else {
-            libraryViewState.errorTitle = importedCount == 0 ? "PDFs Could Not Be Imported" : "Some PDFs Could Not Be Imported"
+            title = importedCount == 0 ? "PDFs Could Not Be Imported" : "Some PDFs Could Not Be Imported"
         }
 
         let result = sourceCount > 1 && importedCount < sourceCount ? "\(importedCount) of \(sourceCount) PDFs were imported." : countMessage
 
-        let messages = failures.joined(separator: "\n")
+        let message = "\(result)\n\n\(failures.joined(separator: "\n"))"
 
-        libraryViewState.appError = .error("\(result)\n\n\(messages)")
+        if let destination {
+            libraryViewState.alertContent = .importSummary(title: title, message: message, destination: destination)
+        } else {
+            libraryViewState.errorTitle = title
+
+            libraryViewState.appError = .error(message)
+        }
     }
 
     static func exportPDF(_ libraryViewState: LibraryViewState, _ pdfFile: PDFFile, _ modelContext: ModelContext, _ librarySyncService: LibrarySyncService) {
