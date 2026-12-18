@@ -15,7 +15,8 @@ final class LibraryViewState:ObservableObject{
     
     enum AlertContent: Identifiable {
         case error(AppError)
-        case importSummary(title: String, message: String, id: UUID = UUID())
+        
+        case importSummary(title: String, message: String, destination: URL?, id: UUID = UUID())
 
         var id: UUID {
             
@@ -24,7 +25,7 @@ final class LibraryViewState:ObservableObject{
             case .error(let error):
                 error.id
             
-            case .importSummary(_, _, let id):
+            case .importSummary(_, _, _, let id):
                 id
             }
         
