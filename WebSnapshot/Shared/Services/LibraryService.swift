@@ -367,7 +367,18 @@ enum LibraryService {
         }
     }
 
-    static func resetLocalData(_ context: ModelContext, _ librarySyncService: LibrarySyncService, moveFile: (URL) throws -> Void = FileIO.moveToTrash) throws {
+    static func resetLocalData(_ context: ModelContext, _ librarySyncService: LibrarySyncService, moveFile: (URL) throws -> Void) throws {
+        
+        try resetLocalData(context, librarySyncService, trashFile: {
+            url in
+            
+            try moveFile(url)
+            
+            return nil
+        })
+    }
+
+    static func resetLocalData(_ context: ModelContext, _ librarySyncService: LibrarySyncService, trashFile: (URL) throws -> URL? = FileIO.trashItem) throws {
         
         try librarySyncService.resetLocalLibrary {
         
@@ -387,40 +398,72 @@ enum LibraryService {
             
             var movedPaths = Set<String>()
 
-            for file in localFiles {
-            
-                guard movedPaths.insert(file.path).inserted else {
-                    continue
+            var movedFiles: [(originalURL: URL, trashedURL: URL?)] = []
+
+            do {
+                for file in localFiles where movedPaths.insert(file.path).inserted {
+                    do {
+                        
+                        let trashedURL = try trashFile(file.url)
+
+                        movedFiles.append((file.url, trashedURL))
+                        
+                    } catch {
+                        throw AppError.invalidIO("The PDF “\(file.url.lastPathComponent)” could not be moved to Trash.", "\(file.path)\n\(AppError(error).diagnosticMessage)", error)
+                    }
                 }
 
-                do {
-                    try moveFile(file.url)
-                } catch {
+                try update(context, "WebSnapshot’s local data could not be reset.") {
+                    for pdfFile in pdfFiles {
+                        context.delete(pdfFile)
+                    }
+
+                    for tag in tags {
+                        context.delete(tag)
+                    }
+
+                    for setting in appearance {
+                        context.delete(setting)
+                    }
+
+                    for setting in storage {
+                        context.delete(setting)
+                    }
+
+                    return true
+                }
+            } catch {
+                let resetError = AppError(error)
+
+                var unrestoredPaths: [String] = []
+
+                var diagnostics = [resetError.diagnosticMessage]
+
+                for file in movedFiles.reversed() {
                     
-                    throw AppError.invalidIO("The PDF “\(file.url.lastPathComponent)” could not be moved to Trash. Fix the file access and try the reset again.", "\(file.path)\n\(error.localizedDescription)", error)
-                    
-                }
-            }
+                    do {
+                        guard let trashedURL = file.trashedURL else {
+                            throw AppError.invalidIO("The Trash location could not be determined.")
+                        }
 
-            try update(context, "WebSnapshot’s local data could not be reset.") {
-                
-                for pdfFile in pdfFiles {
-                    context.delete(pdfFile)
-                }
+                        try FileIO.restoreFromTrash(trashedURL, to: file.originalURL)
+                        
+                    } catch {
+                        unrestoredPaths.append(file.originalURL.path)
 
-                for tag in tags {
-                    context.delete(tag)
-                }
+                        let location = file.trashedURL?.path ?? file.originalURL.path
 
-                for setting in appearance {
-                    context.delete(setting)
+                        diagnostics.append("\(location)\n\(error.localizedDescription)")
+                    }
                 }
 
-                for setting in storage {
-                    context.delete(setting)
+                guard !unrestoredPaths.isEmpty else {
+                    throw resetError
                 }
 
-                return true
+                let paths = unrestoredPaths.joined(separator: "\n")
+
+                throw AppError.invalidIO("\(resetError.userMessage)\n\nThese PDFs could not be restored from Trash. Restore them to their original locations before trying again.\n\n\(paths)", diagnostics.joined(separator: "\n\n"), resetError)
             }
         }
     }
