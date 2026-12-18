@@ -177,7 +177,9 @@ final class SettingsViewService {
         var finalMessage = "Click OK to move local library PDFs to Trash and erase the app’s local data and settings."
         
         if resetOwnerID {
-            finalMessage += "\n\nThis Mac’s folder owner ID will be removed from the Keychain. Choose a new Fixed folder after the reset. Existing folders assigned to the old ID require an ownership transfer."
+            
+            finalMessage += "\n\nThis Mac’s folder owner ID file will be moved from Application Support to Trash. Choose a new Fixed folder after the reset. Existing folders assigned to the old ID require an ownership transfer."
+            
         }
 
         guard confirmReset("Are You Sure You Want to Delete This Data?", finalMessage, .critical) else {
@@ -213,7 +215,7 @@ final class SettingsViewService {
             } catch {
                 let appError = AppError(error)
                 
-                let failure = AppError.system("The local data was reset, but the folder owner ID could not be removed from this Mac’s Keychain.", appError.diagnosticMessage, error)
+                let failure = AppError.system("The local data was reset, but this Mac’s folder owner ID file could not be moved to Trash.", appError.diagnosticMessage, error)
                 
                 handle(failure, "Folder Owner ID Could Not Be Reset", "Reset folder owner ID", settingsViewState)
             }
