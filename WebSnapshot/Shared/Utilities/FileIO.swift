@@ -97,6 +97,10 @@ final class FileIO{
     }
     
     static func moveToTrash(_ url:URL) throws{
+        _ = try trashItem(url)
+    }
+
+    static func trashItem(_ url: URL) throws -> URL? {
         
         let isAccessing = url.startAccessingSecurityScopedResource()
         
@@ -107,13 +111,33 @@ final class FileIO{
         }
         
         do{
-            var trashedURL:NSURL?;
+            var trashedURL: NSURL?
             
             try FileManager.default.trashItem(at: url, resultingItemURL: &trashedURL)
-            
+
+            return trashedURL as URL?
         } catch{
             throw AppError(error)
         }
+    }
+
+    static func restoreFromTrash(_ url: URL, to destination: URL) throws {
+
+        let accessingSource = url.startAccessingSecurityScopedResource()
+
+        let accessingDestination = destination.startAccessingSecurityScopedResource()
+
+        defer {
+            if accessingDestination {
+                destination.stopAccessingSecurityScopedResource()
+            }
+
+            if accessingSource {
+                url.stopAccessingSecurityScopedResource()
+            }
+        }
+
+        try FileManager.default.moveItem(at: url, to: destination)
     }
     
     
