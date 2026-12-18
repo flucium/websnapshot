@@ -40,12 +40,6 @@ final class FileIO{
         }
     }
 
-    nonisolated static func isMissingFileError(_ error: Error) -> Bool {
-        let error = error as NSError
-        
-        return (error.domain == NSCocoaErrorDomain && (error.code == CocoaError.fileReadNoSuchFile.rawValue || error.code == CocoaError.fileNoSuchFile.rawValue)) || (error.domain == NSPOSIXErrorDomain && error.code == Int(ENOENT))
-    }
-
     static func isInTrash(_ url: URL) -> Bool {
 
         let components = url.resolvingSymlinksInPath().standardizedFileURL.pathComponents
@@ -63,19 +57,6 @@ final class FileIO{
         } catch {
             return false
         }
-    }
-
-    nonisolated static func exists(_ url:URL) -> Bool{
-        
-        let isAccessing = url.startAccessingSecurityScopedResource()
-        
-        defer {
-            if isAccessing {
-                url.stopAccessingSecurityScopedResource()
-            }
-        }
-        
-        return FileManager.default.fileExists(atPath: url.path) || FileManager.default.fileExists(atPath: placeholderURL(url).path)
     }
 
     
@@ -140,6 +121,25 @@ final class FileIO{
         try FileManager.default.moveItem(at: url, to: destination)
     }
     
+    nonisolated static func isMissingFileError(_ error: Error) -> Bool {
+        let error = error as NSError
+        
+        return (error.domain == NSCocoaErrorDomain && (error.code == CocoaError.fileReadNoSuchFile.rawValue || error.code == CocoaError.fileNoSuchFile.rawValue)) || (error.domain == NSPOSIXErrorDomain && error.code == Int(ENOENT))
+    }
+    
+    nonisolated static func exists(_ url:URL) -> Bool{
+        
+        let isAccessing = url.startAccessingSecurityScopedResource()
+        
+        defer {
+            if isAccessing {
+                url.stopAccessingSecurityScopedResource()
+            }
+        }
+        
+        return FileManager.default.fileExists(atPath: url.path) || FileManager.default.fileExists(atPath: placeholderURL(url).path)
+    }
+
     
     private nonisolated static func placeholderURL(_ url: URL) -> URL {
         url.deletingLastPathComponent().appendingPathComponent(".\(url.lastPathComponent).icloud")
