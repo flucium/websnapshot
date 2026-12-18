@@ -5,7 +5,9 @@ import AppKit
 
 struct HomeView: View {
     @StateObject private var homeViewState = HomeViewState()
-    
+
+    @StateObject private var libraryViewState = LibraryViewState()
+
     @EnvironmentObject private var librarySyncService: LibrarySyncService
     
     @Query private var appearanceSettings: [AppearanceSettings]
@@ -51,10 +53,16 @@ struct HomeView: View {
         switch navigationDestination {
             
         case .fetch:
-            FetchView()
+            FetchView {
+                url in
+
+                libraryViewState.showSavedPDF(url)
+
+                homeViewState.navigationDestination = .library
+            }
             
         case .library:
-            LibraryView()
+            LibraryView(libraryViewState: libraryViewState)
         
         case .settings:
             SettingsView()
@@ -66,23 +74,36 @@ struct HomeView: View {
     }
 
     var body: some View {
-        // Side
         NavigationSplitView {
             List(selection: $homeViewState.navigationDestination) {
                 
                 NavigationLink(value: NavigationDestination.fetch) {
-                    Label("Fetch", systemImage: "magnifyingglass")
+                    Label("Fetch", systemImage: "globe")
                 }
 
                 NavigationLink(value: NavigationDestination.library) {
-                    Label("Library", systemImage: "folder")
+                    Label("Library", systemImage: "books.vertical")
                 }
 
-                NavigationLink(value: NavigationDestination.settings) {
-                    Label("Settings", systemImage: "gear")
+                if homeViewState.navigationDestination == .library, libraryViewState.selectedPDFFile == nil {
+                    LibrarySidebar(libraryViewState: libraryViewState)
                 }
-                
             }
+            .safeAreaInset(edge: .bottom) {
+                Button {
+                    homeViewState.navigationDestination = .settings
+                } label: {
+                    Label("Settings", systemImage: "gearshape")
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(8)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .background(homeViewState.navigationDestination == .settings ? Color.accentColor.opacity(0.18) : Color.clear, in: RoundedRectangle(cornerRadius: 8))
+                .accessibilityAddTraits(homeViewState.navigationDestination == .settings ? .isSelected : [])
+                .padding(10)
+            }
+            .navigationSplitViewColumnWidth(min: 160, ideal: 200, max: 260)
         } detail: {
             detail(homeViewState.navigationDestination)
         }
@@ -90,6 +111,13 @@ struct HomeView: View {
             updateApplicationAppearance(appearance)
         }
         .disabled(librarySyncState.isSwitching)
+        .onChange(of: homeViewState.navigationDestination) {
+            previous, _ in
+
+            if previous == .library {
+                LibraryViewService.closeDisplayedPDF(libraryViewState)
+            }
+        }
         .onChange(of: appearance) {
             
             _, changedAppearance in
