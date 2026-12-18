@@ -83,7 +83,8 @@ extension URL {
             inet_pton(AF_INET,cString,&in_address) == 1
         }
     }
-
+    
+    @inline(__always)
     private func isIPv6(_ host: String) -> Bool {
         
         let literal = host.hasPrefix("[") && host.hasSuffix("]") ? String(host.dropFirst().dropLast()) : host
