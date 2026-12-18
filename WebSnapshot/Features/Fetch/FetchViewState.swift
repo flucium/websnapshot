@@ -9,18 +9,30 @@ final class FetchViewState : WebState{
     @Published private(set) var isCancellingSave = false
 
     @Published private(set) var exportState: WebPDFExportState?
+
+    @Published private var loadRequestID: UUID?
     
     @Published var failedOperation: Operation?
+    
+    @Published var savedPDFURL: URL?
+    
+    private var saveRequestID: UUID?
     
     var loadTask: Task<Void, Never>?
     
     var saveTask: Task<Void, Never>?
 
-    private var loadRequestID: UUID?
-    
-    private var saveRequestID: UUID?
+    var isLoading: Bool {
+        loadRequestID != nil || webPage.isLoading
+    }
 
+    var canSave: Bool {
+        guard let url = webPage.url, url.isSupportedWebURL else {
+            return false
+        }
 
+        return !isLoading && !isSaving && failedOperation != .load && searchText == url.absoluteString
+    }
     enum Operation: Equatable {
         case load
         
@@ -40,7 +52,9 @@ final class FetchViewState : WebState{
     func beginLoad() -> UUID {
         
         cancelLoad()
-        
+
+        savedPDFURL = nil
+
         let id = UUID()
         
         loadRequestID = id
@@ -77,12 +91,14 @@ final class FetchViewState : WebState{
 
     func beginSave() -> UUID? {
         
-        guard !isSaving, saveTask == nil else {
+        guard canSave, saveTask == nil else {
             return nil
         }
         
         let id = UUID()
         
+        savedPDFURL = nil
+
         saveRequestID = id
         
         isSaving = true
@@ -146,6 +162,8 @@ final class FetchViewState : WebState{
         
         super.clear()
         
+        savedPDFURL = nil
+
         failedOperation = nil
     }
 }
