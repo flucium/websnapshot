@@ -26,37 +26,37 @@ extension AppearanceSettings{
 final class StorageSettings {
     var storage: Storage
     
-    var fixedStoragePath: String?
-    
-    var fixedStorageBookmarkData: Data?
+    var syncCounter: Int64 = 0
 
-    var confirmBeforeDeleting: Bool = true
-
-    var moveDeletedFilesToTrash: Bool = true
-
-    var syncEnabled: Bool = false
-
-    var syncDriveBookmarkData: Data? = nil
-
-    var syncDrivePath: String? = nil
+    var syncDeviceID: UUID? = nil
     
     var syncFolderBookmarkData: Data? = nil
+
+    var previousFixedStorageBookmarkData: Data? = nil
+    
+    var fixedStorageBookmarkData: Data?
+    
+    var syncDriveBookmarkData: Data? = nil
+    
+    var pendingSyncChanges: Data? = nil
+
+    var pendingSyncDeletions: Data? = nil
+    
+    var fixedStoragePath: String?
+    
+    var syncDrivePath: String? = nil
     
     var syncFolderPath: String? = nil
     
     var previousStorageRawValue: String? = nil
     
     var previousFixedStoragePath: String? = nil
-    
-    var previousFixedStorageBookmarkData: Data? = nil
-    
-    var syncDeviceID: UUID? = nil
-    
-    var syncCounter: Int64 = 0
-    
-    var pendingSyncChanges: Data? = nil
 
-    var pendingSyncDeletions: Data? = nil
+    var syncEnabled: Bool = false
+    
+    var confirmBeforeDeleting: Bool = true
+
+    var moveDeletedFilesToTrash: Bool = true
 
     init(_ storage: Storage) {
         self.storage = storage

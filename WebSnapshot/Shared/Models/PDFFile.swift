@@ -3,33 +3,36 @@ import SwiftData
 
 @Model
 final class PDFFile {
+        
+    var libraryID: UUID? = nil
+
     var url: URL
 
     var sourceURL: URL? = nil
-
-    var displayFileName: String? = nil
     
     var bookmarkData: Data?
     
     var addedAt: Date? = nil
     
-    var tags: [PDFTag] = []
+    var syncBaselineTags: Data? = nil
 
-    var isFavorite: Bool? = nil
+    var displayFileName: String? = nil
     
     var searchableText: String? = nil
     
     var contentFingerprint: String? = nil
-
-    var libraryID: UUID? = nil
-
+    
     var syncRelativePath: String? = nil
 
     var syncContentHash: String? = nil
-
-    var syncBaselineTags: Data? = nil
-
+    
     var syncBaselineContentHash: String? = nil
+    
+    var isFavorite: Bool? = nil
+    
+    var tags: [PDFTag] = []
+
+    
     
     init(_ url: URL,_ bookmarkData:Data? = nil, _ addedAt: Date? = nil, _ sourceURL: URL? = nil) {
     
@@ -44,17 +47,6 @@ final class PDFFile {
 }
 
 extension PDFFile {
-    func resolveURL() throws -> URL {
-        
-        guard let bookmarkData else {
-            
-            return url
-            
-        }
-        
-        return try resolveBookmarkedURL(bookmarkData)
-    }
-
     var availability: FileIO.Availability {
         
         if syncRelativePath != nil {
@@ -107,6 +99,18 @@ extension PDFFile {
             return url
         }
     }
+    
+    func resolveURL() throws -> URL {
+        
+        guard let bookmarkData else {
+            
+            return url
+            
+        }
+        
+        return try resolveBookmarkedURL(bookmarkData)
+    }
+
 }
 
 

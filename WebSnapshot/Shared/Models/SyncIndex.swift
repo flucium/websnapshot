@@ -45,10 +45,10 @@ nonisolated struct SyncTagChange: Codable, Equatable, Sendable {
 nonisolated struct SyncPDFTags: Codable, Equatable, Sendable {
     var names: [String]
 
-    var stamp: SyncStamp
-
     var changes: [SyncTagChange]
 
+    var stamp: SyncStamp
+    
     init(_ names: [String], _ stamp: SyncStamp) {
         self.names = names
 
@@ -261,17 +261,17 @@ nonisolated struct SyncLocalPDF: Sendable {
     
     var url: URL
     
+    var sourceURL: URL? = nil
+    
     var addedAt: Date?
+    
+    var baselineTags: [String]? = nil
     
     var tagNames: [String]
     
     var sharedHash: String?
     
-    var baselineTags: [String]? = nil
-
-    var relativePath: String? = nil
-    
-    var sourceURL: URL? = nil
-    
     var displayFileName: String? = nil
+    
+    var relativePath: String? = nil
 }
