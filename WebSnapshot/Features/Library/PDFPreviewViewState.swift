@@ -21,13 +21,13 @@ final class PDFPreviewViewState:ObservableObject{
 }
 
 struct PDFPreviewRequest: Identifiable {
-    let id = UUID()
-
-    let fileName: String
-
     let url: Result<URL, AppError>
 
+    let id = UUID()
+
     let syncFolder: URL?
+    
+    let fileName: String
 
     let needsDownload: Bool
 }

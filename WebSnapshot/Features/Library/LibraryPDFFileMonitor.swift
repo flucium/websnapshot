@@ -80,8 +80,6 @@ final class LibraryPDFFileMonitor: ObservableObject {
 
 private final class PDFFileMonitor {
     
-    let url: URL
-
     private var source: DispatchSourceFileSystemObject?
 
     private var fileDescriptor: CInt = -1
@@ -89,6 +87,8 @@ private final class PDFFileMonitor {
     private var isAccessingSecurityScopedResource = false
 
     private let onMissing: (URL, Bool, Bool) -> Void
+    
+    let url: URL
 
     var isMonitoring: Bool {
         source != nil

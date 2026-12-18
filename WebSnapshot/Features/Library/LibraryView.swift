@@ -26,11 +26,11 @@ struct LibraryView:View {
     @Environment(\.showLibraryTags) private var showLibraryTags
 
     @Query(sort: \PDFFile.addedAt, order: .reverse) private var pdfFiles: [PDFFile]
-
-    @State private var sortByTitle = false
-
+    
     @Query private var storageSettings: [StorageSettings]
 
+    @State private var sortByTitle = false
+    
     private var moveDeletedFilesToTrash: Bool {
         storageSettings.first?.moveDeletedFilesToTrash ?? true
     }
@@ -1047,13 +1047,14 @@ struct LibrarySidebar: View {
 }
 
 private struct PDFThumbnailView: View {
+    
+    @State private var thumbnail: CGImage?
+    
     let pdfFile: PDFFile
 
     let storageSettings: StorageSettings?
 
     let isAvailable: Bool
-
-    @State private var thumbnail: CGImage?
 
     var body: some View {
         ZStack {
@@ -1199,6 +1200,7 @@ private struct PDFTagBadge: View {
 
 #Preview {
     let librarySyncService = LibrarySyncService()
+    
     let libraryContentService = LibraryContentService(librarySyncService)
 
     LibraryView(libraryViewState: LibraryViewState())

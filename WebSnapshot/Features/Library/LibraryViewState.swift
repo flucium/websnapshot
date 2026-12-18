@@ -93,25 +93,21 @@ final class LibraryViewState:ObservableObject{
     
     @Published var alertContent: AlertContent?
 
+    @Published var tagEditorPDFFile: PDFFile?
+    
+    @Published var selectedSearchMode: LibrarySearchMode = .all
+
+    @Published var selectedTag: TagSelection = .all
+    
     @Published var errorTitle = "Library Operation Could Not Be Completed"
 
     @Published var pendingDeletionPDFFiles: [PDFFile] = []
 
-    @Published var showDeleteConfirmation = false
+    @Published var downloadingPDFs: Set<PersistentIdentifier> = []
+    
+    @Published var pendingSavedPDFURL: URL?
     
     @Published var searchText:String = String()
-    
-    @Published var selectedSearchMode: LibrarySearchMode = .all
-
-    @Published var showFavoritesOnly = false
-
-    @Published var selectedTag: TagSelection = .all
-
-    @Published var pendingSavedPDFURL: URL?
-
-    @Published var downloadingPDFs: Set<PersistentIdentifier> = []
-
-    @Published var tagEditorPDFFile: PDFFile?
     
     @Published  var translatedText = String()
     
@@ -121,6 +117,11 @@ final class LibraryViewState:ObservableObject{
     
     @Published var showSnapshotHistory = false
 
+    @Published var showDeleteConfirmation = false
+    
+    @Published var showFavoritesOnly = false
+
+    
     @Published var selectedPDFFile: PDFFile? {
         didSet {
             if oldValue?.persistentModelID != selectedPDFFile?.persistentModelID {
@@ -169,19 +170,20 @@ final class LibraryViewState:ObservableObject{
         }
     }
     
-    private(set) var displayedPDFURL: URL?
+    
 
     private(set) var displayedPDFFingerprint: String?
 
+    private(set) var displayedPDFURL: URL?
+    
     private var openRequestID: UUID?
 
     var openPDFTask: Task<Void, Never>?
     
-    let libraryTagEditorViewState = LibraryTagEditorViewState()
-    
     var translationPreparationTask: Task<Void, Never>?
     
-
+    let libraryTagEditorViewState = LibraryTagEditorViewState()
+    
     func beginTranslation(_ pdfFile: PDFFile, _ translationLanguage: TranslationLanguage) -> TranslationRequest {
         cancelTranslation()
         
@@ -382,6 +384,13 @@ final class LibraryViewState:ObservableObject{
         fileLocation(pdfFile)?.availability ?? .unavailable
     }
 
+    func closeTagEditor() {
+    
+        tagEditorPDFFile = nil
+        
+        libraryTagEditorViewState.clear()
+    }
+    
     private func fileLocation(_ pdfFile: PDFFile) -> FileLocation? {
         guard let fileLocation = fileLocations[pdfFile.persistentModelID], fileLocation.source == FileSource(pdfFile) else {
             return nil
@@ -390,12 +399,5 @@ final class LibraryViewState:ObservableObject{
         return fileLocation
     }
     
-
-    func closeTagEditor() {
-    
-        tagEditorPDFFile = nil
-        
-        libraryTagEditorViewState.clear()
-    }
     
 }
