@@ -21,7 +21,7 @@ final class FetchViewState : WebState{
     var loadTask: Task<Void, Never>?
     
     var saveTask: Task<Void, Never>?
-
+    
     var isLoading: Bool {
         loadRequestID != nil || webPage.isLoading
     }
@@ -33,6 +33,7 @@ final class FetchViewState : WebState{
 
         return !isLoading && !isSaving && failedOperation != .load && searchText == url.absoluteString
     }
+    
     enum Operation: Equatable {
         case load
         
