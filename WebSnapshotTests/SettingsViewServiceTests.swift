@@ -1,4 +1,5 @@
 import Combine
+import Foundation
 import SwiftData
 import XCTest
 @testable import WebSnapshot
@@ -14,6 +15,52 @@ final class SettingsViewServiceTests: XCTestCase {
         XCTAssertThrowsError(try FixedStorageOwnership.verify(owner, against: UUID()))
         XCTAssertThrowsError(try FixedStorageOwnership.verify(owner, against: nil))
         XCTAssertThrowsError(try FixedStorageOwnership.verify(nil, against: owner))
+    }
+
+    func testFixedStorageOwnerFilePersistsWithoutReplacingTheOwnerOrMarker() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let folder = root.appendingPathComponent("Fixed", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileIO.moveToTrash(root) }
+
+        let file = FixedStorageOwnerFile(directory: root.appendingPathComponent("WebSnapshot", isDirectory: true))
+        let ownership = FixedStorageOwnership(readOwnerID: file.read, createOwnerID: file.create, deleteOwnerID: file.reset)
+
+        XCTAssertNil(try file.read())
+        let owner = try ownership.claim(folder)
+        let marker = folder.appendingPathComponent("sync_off.txt")
+        let original = try Data(contentsOf: marker)
+        let record = try XCTUnwrap(JSONSerialization.jsonObject(with: original) as? [String: Any])
+
+        XCTAssertEqual(record["version"] as? Int, 1)
+        XCTAssertEqual(record["ownerID"] as? String, owner.uuidString)
+        XCTAssertFalse(try file.create(UUID()))
+        XCTAssertEqual(try FixedStorageOwnerFile(directory: file.directory).read(), owner)
+        XCTAssertEqual(try ownership.claim(folder), owner)
+
+        let other = FixedStorageOwnerFile(directory: root.appendingPathComponent("Other", isDirectory: true))
+        let otherOwnership = FixedStorageOwnership(readOwnerID: other.read, createOwnerID: other.create, deleteOwnerID: other.reset)
+
+        XCTAssertThrowsError(try otherOwnership.claim(folder))
+        XCTAssertNil(try other.read())
+        XCTAssertEqual(try Data(contentsOf: marker), original)
+    }
+
+    func testInvalidLocalOwnerFilePreventsClaimingAFixedFolder() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let folder = root.appendingPathComponent("Fixed", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileIO.moveToTrash(root) }
+
+        let file = FixedStorageOwnerFile(directory: root)
+        let url = root.appendingPathComponent("folder_owner.json")
+        let invalid = Data("invalid".utf8)
+        try invalid.write(to: url, options: .withoutOverwriting)
+        let ownership = FixedStorageOwnership(readOwnerID: file.read, createOwnerID: file.create, deleteOwnerID: file.reset)
+
+        XCTAssertThrowsError(try ownership.claim(folder))
+        XCTAssertEqual(try Data(contentsOf: url), invalid)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: folder.appendingPathComponent("sync_off.txt").path))
     }
 
     func testResetFolderOwnerIDOnlyCallsTheDeleteOperation() throws {
