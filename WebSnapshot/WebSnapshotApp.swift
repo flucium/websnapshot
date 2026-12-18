@@ -35,9 +35,9 @@ struct WebSnapshotApp: App {
             $request in
             WebSnapshotRootView(libraryStartupService: appDelegate.libraryStartupService, mainWindowRequest: $request, appDelegate: appDelegate )
             .frame(minWidth: 980, minHeight: 400)
-            .environment(\.showLibraryHistory, showLibraryHistory)
-            .environment(\.showLibraryDetails, showLibraryDetails)
-            .environment(\.showLibraryTags, showLibraryTags)
+            .environment(\.showLibraryHistory, $showLibraryHistory)
+            .environment(\.showLibraryDetails, $showLibraryDetails)
+            .environment(\.showLibraryTags, $showLibraryTags)
             .environment(\.requestPDFPreview, {
                 request in
                 
