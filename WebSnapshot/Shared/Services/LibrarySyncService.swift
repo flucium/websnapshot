@@ -8,17 +8,18 @@ final class LibrarySyncService: ObservableObject {
 
     @Published private(set) var isImportingPDFs = false
 
-    private var isRefreshing = false
-
-    private var activeDownloads = 0
     
+    private var indexCache = SyncIndexStore.Cache()
+
     private var idleContinuation: CheckedContinuation<Void, Never>?
 
     private var backgroundRefreshAfter: ContinuousClock.Instant?
     
     private var modeGeneration: UInt64 = 0
+    
+    private var activeDownloads = 0
 
-    private var indexCache = SyncIndexStore.Cache()
+    private var isRefreshing = false
 
     let fixedStorageOwnership: FixedStorageOwnership
     
@@ -34,6 +35,22 @@ final class LibrarySyncService: ObservableObject {
         try LibrarySyncSettings.isEnabled(context)
     }
 
+    static func localStorageURL(_ storageSettings: StorageSettings) throws -> URL? {
+        
+        guard let directory = try LibrarySyncSettings.localStorageURL(storageSettings) else {
+            return nil
+        }
+
+        guard storageSettings.syncEnabled else {
+            return directory
+        }
+
+        let root = try LibrarySyncSettings.folderURL(storageSettings)
+
+        return try SyncFileStore(root: root).containsDirectory(directory) ? nil : directory
+    }
+
+    
     func requireReady() throws {
         if librarySyncState.isSwitching {
             throw AppError.error("Wait for the library migration to finish before making changes.")
@@ -89,21 +106,7 @@ final class LibrarySyncService: ObservableObject {
         librarySyncState.lastError = nil
     }
 
-    static func localStorageURL(_ storageSettings: StorageSettings) throws -> URL? {
-        
-        guard let directory = try LibrarySyncSettings.localStorageURL(storageSettings) else {
-            return nil
-        }
-
-        guard storageSettings.syncEnabled else {
-            return directory
-        }
-
-        let root = try LibrarySyncSettings.folderURL(storageSettings)
-
-        return try SyncFileStore(root: root).containsDirectory(directory) ? nil : directory
-    }
-
+    
     func setEnabled(_ enabled: Bool, _ context: ModelContext, drive: URL? = nil, localRoot: URL? = nil) async throws {
         
         try requireReady()
@@ -399,6 +402,15 @@ final class LibrarySyncService: ObservableObject {
         try LibrarySyncRepository.updateLocation(pdfFile, currentURL, SyncFileStore(root: root).relativePath(currentURL), hash, setting, context)
     }
     
+    
+    func folderURL(_ storageSettings: StorageSettings) throws -> URL {
+        try LibrarySyncSettings.folderURL(storageSettings)
+    }
+
+    func reportError(_ error: Error) {
+        librarySyncState.lastError = AppError(error)
+    }
+    
     private func resumeWhenIdle() {
         
         guard !isRefreshing, activeDownloads == 0, let idleContinuation else {
@@ -410,13 +422,6 @@ final class LibrarySyncService: ObservableObject {
         idleContinuation.resume()
     }
 
-    func folderURL(_ storageSettings: StorageSettings) throws -> URL {
-        try LibrarySyncSettings.folderURL(storageSettings)
-    }
-
-    func reportError(_ error: Error) {
-        librarySyncState.lastError = AppError(error)
-    }
 }
 
 @MainActor

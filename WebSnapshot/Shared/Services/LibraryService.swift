@@ -226,52 +226,7 @@ enum LibraryService {
             throw error
         }
     }
-
-    private static func importDestination(_ source: URL, _ directory: URL, _ settings: StorageSettings?, _ librarySyncService: LibrarySyncService) throws -> PDFImportDestination {
-
-        if settings?.syncEnabled == true {
-            return .synced
-        }
-
-        let sourceDirectory = source.deletingLastPathComponent().resolvingSymlinksInPath().standardizedFileURL
-
-        let destinationDirectory = directory.resolvingSymlinksInPath().standardizedFileURL
-
-        if settings?.storage == .fixed {
-
-            try librarySyncService.fixedStorageOwnership.requireOwnership(of: directory)
-
-        } else if sourceDirectory != destinationDirectory {
-
-            let destination = directory.appendingPathComponent(source.lastPathComponent)
-
-            try StorageSettingsService.requireFixedOwnership(for: [destination], settings, librarySyncService)
-        }
-
-        return sourceDirectory == destinationDirectory ? .original : .local
-    }
-
-    private nonisolated static func validatePDFImport(_ source: URL) throws {
-        guard isImportablePDF(source) else {
-            throw AppError.invalidFileType("Choose a valid PDF file to import.")
-        }
-    }
-
-    private nonisolated static func readPDFForSync(_ source: URL) throws -> Data {
-        try SyncFileStore.coordinatedRead(source) {
-            try Data(contentsOf: $0)
-        }
-    }
-
-    nonisolated static func isImportablePDF(_ url: URL) -> Bool {
-        
-        guard url.pathExtension.lowercased() == "pdf", let document = PDFDocument(url: url) else {
-            return false
-        }
-
-        return document.pageCount > 0 || document.isLocked
-    }
-
+    
     static func exportPDF(_ source: URL, _ destination: URL) throws {
         do {
             try PDFFileStore.export(source, to: destination)
@@ -468,6 +423,170 @@ enum LibraryService {
         }
     }
 
+    
+    static func removePDFRecords(_ context: ModelContext, _ url: URL, _ librarySyncService: LibrarySyncService, _ removeFile: ((URL) throws -> Void)? = nil) throws {
+        
+        try librarySyncService.requireReady()
+        
+        if try LibrarySyncService.isEnabled(context) {
+            try removeSyncedPDFRecords(context, url, librarySyncService, removeFile)
+            return
+        }
+        
+        try update(context, "The PDF could not be removed from the library.") {
+            
+            let matched = try PDFFileService.entries(context, matching: url)
+        
+            PDFFileService.remove(matched, context)
+            
+            return !matched.isEmpty
+        }
+    }
+
+    static func replaceTags(_ names: [String], _ pdfFile: PDFFile, _ context: ModelContext,_ librarySyncService: LibrarySyncService) throws {
+        
+        try librarySyncService.requireReady()
+        
+        guard pdfFile.modelContext != nil, !pdfFile.isDeleted else {
+            throw AppError.error("This PDF is no longer in the library.")
+        }
+        
+        let previous = PDFTagService.tagNames(pdfFile.tags)
+        
+        let setting = try LibrarySyncSettings.settings(context)
+        
+        try update(context, "The tags could not be saved.") {
+        
+            try PDFTagService.replaceTags(names, pdfFile, context)
+            
+            if let setting, setting.syncEnabled {
+                try LibrarySyncRepository.queueTags(PDFTagService.tagNames(pdfFile.tags), previous: previous, pdfFile, setting)
+            }
+            
+            return true
+        }
+    }
+
+    static func refreshLocations(_ context: ModelContext, _ librarySyncService: LibrarySyncService) throws {
+        try librarySyncService.requireReady()
+        
+        guard try !LibrarySyncService.isEnabled(context) else {
+            return
+        }
+        
+        try update(context, "The library's file locations could not be updated before saving.") {
+            try PDFFileService.refreshLocations(context)
+        }
+    }
+
+    static func deleteMissingFiles(_ context: ModelContext, _ pdfFiles: [PDFFile], _ librarySyncService: LibrarySyncService,_ confirmedDeletedIDs: Set<PersistentIdentifier> = []) throws {
+        
+        guard !librarySyncService.librarySyncState.isSwitching, try !LibrarySyncService.isEnabled(context) else {
+            return
+        }
+        
+        try update(context, "The library could not be synchronized.") {
+            PDFFileService.deleteMissingFiles(context, pdfFiles, confirmedDeletedIDs)
+        }
+    }
+
+    static func retrySyncedFileDeletions(_ context: ModelContext, _ storageSettings: StorageSettings, _ root: URL, _ removeFile: ((URL) throws -> Void)? = nil) throws {
+        
+        guard let data = storageSettings.pendingSyncDeletions else {
+            return
+        }
+
+        let paths = try JSONDecoder().decode([String].self, from: data)
+
+        let accessing = root.startAccessingSecurityScopedResource()
+
+        defer {
+            if accessing {
+                root.stopAccessingSecurityScopedResource()
+            }
+        }
+
+        var remaining: [String] = []
+
+        var firstError: Error?
+
+        let files = SyncFileStore(root: root)
+
+        SyncFileStore.withVersionLock {
+            var removed: Set<URL> = []
+
+            for path in paths {
+                do {
+                    
+                    for url in try files.deletionURLs(path) where !removed.contains(url) {
+                    
+                        if let removeFile {
+                            
+                            try removeFile(url)
+                            
+                        } else if try SyncFileStore.isPresent(url) {
+                        
+                            if storageSettings.moveDeletedFilesToTrash {
+                            
+                                try SyncFileStore.coordinatedWrite(url) {
+                                
+                                    if FileIO.exists($0) {
+                                        try FileIO.moveToTrash($0)
+                                    }
+                                    
+                                }
+                                
+                            } else {
+                                try SyncFileStore.remove(url)
+                            }
+                        }
+
+                        removed.insert(url)
+                    }
+                } catch {
+                    remaining.append(path)
+                    firstError = firstError ?? error
+                }
+            }
+        }
+
+        if remaining != paths {
+            
+            storageSettings.pendingSyncDeletions = remaining.isEmpty ? nil : try JSONEncoder().encode(remaining)
+            
+            try context.save()
+        }
+
+        if let firstError {
+            throw firstError
+        }
+    }
+
+
+    private static func importDestination(_ source: URL, _ directory: URL, _ settings: StorageSettings?, _ librarySyncService: LibrarySyncService) throws -> PDFImportDestination {
+
+        if settings?.syncEnabled == true {
+            return .synced
+        }
+
+        let sourceDirectory = source.deletingLastPathComponent().resolvingSymlinksInPath().standardizedFileURL
+
+        let destinationDirectory = directory.resolvingSymlinksInPath().standardizedFileURL
+
+        if settings?.storage == .fixed {
+
+            try librarySyncService.fixedStorageOwnership.requireOwnership(of: directory)
+
+        } else if sourceDirectory != destinationDirectory {
+
+            let destination = directory.appendingPathComponent(source.lastPathComponent)
+
+            try StorageSettingsService.requireFixedOwnership(for: [destination], settings, librarySyncService)
+        }
+
+        return sourceDirectory == destinationDirectory ? .original : .local
+    }
+    
     private static func localPDFForReset(_ pdfFile: PDFFile) throws -> (url: URL, path: String)? {
      
         guard pdfFile.syncRelativePath == nil else {
@@ -569,237 +688,105 @@ enum LibraryService {
         
     }
 
-    static func removePDFRecords(_ context: ModelContext, _ url: URL, _ librarySyncService: LibrarySyncService, _ removeFile: ((URL) throws -> Void)? = nil) throws {
-        
-        try librarySyncService.requireReady()
-        
-        if try LibrarySyncService.isEnabled(context) {
-            try removeSyncedPDFRecords(context, url, librarySyncService, removeFile)
-            return
-        }
-        
-        try update(context, "The PDF could not be removed from the library.") {
-            
-            let matched = try PDFFileService.entries(context, matching: url)
-        
-            PDFFileService.remove(matched, context)
-            
-            return !matched.isEmpty
+    private nonisolated static func validatePDFImport(_ source: URL) throws {
+        guard isImportablePDF(source) else {
+            throw AppError.invalidFileType("Choose a valid PDF file to import.")
         }
     }
 
-    static func replaceTags(_ names: [String], _ pdfFile: PDFFile, _ context: ModelContext,_ librarySyncService: LibrarySyncService) throws {
-        
-        try librarySyncService.requireReady()
-        
-        guard pdfFile.modelContext != nil, !pdfFile.isDeleted else {
-            throw AppError.error("This PDF is no longer in the library.")
-        }
-        
-        let previous = PDFTagService.tagNames(pdfFile.tags)
-        
-        let setting = try LibrarySyncSettings.settings(context)
-        
-        try update(context, "The tags could not be saved.") {
-        
-            try PDFTagService.replaceTags(names, pdfFile, context)
-            
-            if let setting, setting.syncEnabled {
-                try LibrarySyncRepository.queueTags(PDFTagService.tagNames(pdfFile.tags), previous: previous, pdfFile, setting)
-            }
-            
-            return true
-        }
-    }
+     private static func saveSyncedPDF(_ data: Data, _ fileName: String, _ context: ModelContext, _ setting: StorageSettings, _ root: URL, sourceURL: URL? = nil, displayFileName: String? = nil) throws -> URL {
 
-    static func refreshLocations(_ context: ModelContext, _ librarySyncService: LibrarySyncService) throws {
-        try librarySyncService.requireReady()
-        
-        guard try !LibrarySyncService.isEnabled(context) else {
-            return
-        }
-        
-        try update(context, "The library's file locations could not be updated before saving.") {
-            try PDFFileService.refreshLocations(context)
-        }
-    }
+         let id = UUID()
 
-    static func deleteMissingFiles(_ context: ModelContext, _ pdfFiles: [PDFFile], _ librarySyncService: LibrarySyncService,_ confirmedDeletedIDs: Set<PersistentIdentifier> = []) throws {
-        
-        guard !librarySyncService.librarySyncState.isSwitching, try !LibrarySyncService.isEnabled(context) else {
-            return
-        }
-        
-        try update(context, "The library could not be synchronized.") {
-            PDFFileService.deleteMissingFiles(context, pdfFiles, confirmedDeletedIDs)
-        }
-    }
+         return try SyncFileStore(root: root).write(data, fileName, id) { url, hash in
+             try registerSavedSyncedPDF(url, context, setting, root, id, hash, sourceURL: sourceURL, displayFileName: displayFileName)
+         }
+     }
 
-    private static func saveSyncedPDF(_ data: Data, _ fileName: String, _ context: ModelContext, _ setting: StorageSettings, _ root: URL, sourceURL: URL? = nil, displayFileName: String? = nil) throws -> URL {
+     private static func registerSavedSyncedPDF(_ url: URL, _ context: ModelContext, _ setting: StorageSettings, _ root: URL, _ id: UUID, _ hash: String, sourceURL: URL? = nil, displayFileName: String? = nil) throws {
+         
+         try update(context, "The PDF could not be added to the library.") {
+             
+             try registerSyncedPDF(url, context, setting, root, id: id, hash: hash, sourceURL: sourceURL, displayFileName: displayFileName)
+         
+             return true
+         }
+         
+     }
 
-        let id = UUID()
+     private static func registerSyncedPDF(_ url: URL, _ context: ModelContext, _ setting: StorageSettings, _ root: URL, id: UUID? = nil, hash: String? = nil, sourceURL: URL? = nil, displayFileName: String? = nil) throws {
+         
+         let accessing = root.startAccessingSecurityScopedResource()
 
-        return try SyncFileStore(root: root).write(data, fileName, id) { url, hash in
-            try registerSavedSyncedPDF(url, context, setting, root, id, hash, sourceURL: sourceURL, displayFileName: displayFileName)
-        }
-    }
+         defer {
+             if accessing {
+                 root.stopAccessingSecurityScopedResource()
+             }
+         }
 
-    private static func registerSavedSyncedPDF(_ url: URL, _ context: ModelContext, _ setting: StorageSettings, _ root: URL, _ id: UUID, _ hash: String, sourceURL: URL? = nil, displayFileName: String? = nil) throws {
-        
-        try update(context, "The PDF could not be added to the library.") {
-            
-            try registerSyncedPDF(url, context, setting, root, id: id, hash: hash, sourceURL: sourceURL, displayFileName: displayFileName)
-        
-            return true
-        }
-        
-    }
+         let path = try SyncFileStore(root: root).relativePath(url)
+         
+         let contentHash = try hash ?? SyncFileStore.contentHash(url)
 
-    private static func registerSyncedPDF(_ url: URL, _ context: ModelContext, _ setting: StorageSettings, _ root: URL, id: UUID? = nil, hash: String? = nil, sourceURL: URL? = nil, displayFileName: String? = nil) throws {
-        
-        let accessing = root.startAccessingSecurityScopedResource()
+         try LibrarySyncRepository.registerPDF(url, context, setting, path, contentHash, id, sourceURL, displayFileName)
+     }
 
-        defer {
-            if accessing {
-                root.stopAccessingSecurityScopedResource()
-            }
-        }
+     private static func removeSyncedPDFRecords(_ context: ModelContext, _ url: URL, _ librarySyncService: LibrarySyncService, _ removeFile: ((URL) throws -> Void)?) throws {
+         
+         let pdfs = try PDFFileService.entries(context, matching: url).filter {
+             $0.libraryID != nil
+         }
+         
+         try removeSyncedPDFRecords(context, pdfs, librarySyncService, removeFile)
+     }
 
-        let path = try SyncFileStore(root: root).relativePath(url)
-        
-        let contentHash = try hash ?? SyncFileStore.contentHash(url)
+     private static func removeSyncedPDFRecords(_ context: ModelContext, _ pdfFiles: [PDFFile], _ librarySyncService: LibrarySyncService, _ removeFile: ((URL) throws -> Void)?) throws {
+         
+         guard let setting = try LibrarySyncSettings.settings(context), setting.syncEnabled else {
+             return
+         }
 
-        try LibrarySyncRepository.registerPDF(url, context, setting, path, contentHash, id, sourceURL, displayFileName)
-    }
+         let root = try LibrarySyncSettings.folderURL(setting)
+         
+         let files = SyncFileStore(root: root)
+         
+         var paths = Set(try setting.pendingSyncDeletions.map {
+             try JSONDecoder().decode([String].self, from: $0)
+         } ?? [])
 
-    private static func removeSyncedPDFRecords(_ context: ModelContext, _ url: URL, _ librarySyncService: LibrarySyncService, _ removeFile: ((URL) throws -> Void)?) throws {
-        
-        let pdfs = try PDFFileService.entries(context, matching: url).filter {
-            $0.libraryID != nil
-        }
-        
-        try removeSyncedPDFRecords(context, pdfs, librarySyncService, removeFile)
-    }
+         try update(context, "The PDF could not be removed from the library.") {
+             for pdfFile in pdfFiles {
+                 
+                 let path = try pdfFile.syncRelativePath ?? files.relativePath(pdfFile.url)
+                 
+                 _ = try files.fileURL(path)
 
-    private static func removeSyncedPDFRecords(_ context: ModelContext, _ pdfFiles: [PDFFile], _ librarySyncService: LibrarySyncService, _ removeFile: ((URL) throws -> Void)?) throws {
-        
-        guard let setting = try LibrarySyncSettings.settings(context), setting.syncEnabled else {
-            return
-        }
+                 paths.insert(path)
 
-        let root = try LibrarySyncSettings.folderURL(setting)
-        
-        let files = SyncFileStore(root: root)
-        
-        var paths = Set(try setting.pendingSyncDeletions.map {
-            try JSONDecoder().decode([String].self, from: $0)
-        } ?? [])
+                 if let url = try? pdfFile.resolveURL(), let resolvedPath = try? files.relativePath(url) {
+                     paths.insert(resolvedPath)
+                 }
 
-        try update(context, "The PDF could not be removed from the library.") {
-            for pdfFile in pdfFiles {
-                
-                let path = try pdfFile.syncRelativePath ?? files.relativePath(pdfFile.url)
-                
-                _ = try files.fileURL(path)
+                 if let id = pdfFile.libraryID {
+                     paths.insert(SyncFileStore.versionDirectory(id))
+                 }
+             }
 
-                paths.insert(path)
+             try LibrarySyncRepository.remove(pdfFiles, context, setting)
 
-                if let url = try? pdfFile.resolveURL(), let resolvedPath = try? files.relativePath(url) {
-                    paths.insert(resolvedPath)
-                }
+             setting.pendingSyncDeletions = paths.isEmpty ? nil : try JSONEncoder().encode(paths.sorted())
 
-                if let id = pdfFile.libraryID {
-                    paths.insert(SyncFileStore.versionDirectory(id))
-                }
-            }
+             return !pdfFiles.isEmpty
+         }
 
-            try LibrarySyncRepository.remove(pdfFiles, context, setting)
-
-            setting.pendingSyncDeletions = paths.isEmpty ? nil : try JSONEncoder().encode(paths.sorted())
-
-            return !pdfFiles.isEmpty
-        }
-
-        do {
-            try retrySyncedFileDeletions(context, setting, root, removeFile)
-        } catch {
-            librarySyncService.reportError(error)
-            throw error
-        }
-    }
-
-    static func retrySyncedFileDeletions(_ context: ModelContext, _ storageSettings: StorageSettings, _ root: URL, _ removeFile: ((URL) throws -> Void)? = nil) throws {
-        
-        guard let data = storageSettings.pendingSyncDeletions else {
-            return
-        }
-
-        let paths = try JSONDecoder().decode([String].self, from: data)
-
-        let accessing = root.startAccessingSecurityScopedResource()
-
-        defer {
-            if accessing {
-                root.stopAccessingSecurityScopedResource()
-            }
-        }
-
-        var remaining: [String] = []
-
-        var firstError: Error?
-
-        let files = SyncFileStore(root: root)
-
-        SyncFileStore.withVersionLock {
-            var removed: Set<URL> = []
-
-            for path in paths {
-                do {
-                    
-                    for url in try files.deletionURLs(path) where !removed.contains(url) {
-                    
-                        if let removeFile {
-                            
-                            try removeFile(url)
-                            
-                        } else if try SyncFileStore.isPresent(url) {
-                        
-                            if storageSettings.moveDeletedFilesToTrash {
-                            
-                                try SyncFileStore.coordinatedWrite(url) {
-                                
-                                    if FileIO.exists($0) {
-                                        try FileIO.moveToTrash($0)
-                                    }
-                                    
-                                }
-                                
-                            } else {
-                                try SyncFileStore.remove(url)
-                            }
-                        }
-
-                        removed.insert(url)
-                    }
-                } catch {
-                    remaining.append(path)
-                    firstError = firstError ?? error
-                }
-            }
-        }
-
-        if remaining != paths {
-            
-            storageSettings.pendingSyncDeletions = remaining.isEmpty ? nil : try JSONEncoder().encode(remaining)
-            
-            try context.save()
-        }
-
-        if let firstError {
-            throw firstError
-        }
-    }
-
+         do {
+             try retrySyncedFileDeletions(context, setting, root, removeFile)
+         } catch {
+             librarySyncService.reportError(error)
+             throw error
+         }
+     }
+    
     private static func update(_ context: ModelContext, _ message: String,_ operation: () throws -> Bool) throws {
         
         do {
@@ -818,4 +805,19 @@ enum LibraryService {
             throw AppError.system(message, error.localizedDescription, error)
         }
     }
+    
+    private nonisolated static func readPDFForSync(_ source: URL) throws -> Data {
+        try SyncFileStore.coordinatedRead(source) {
+            try Data(contentsOf: $0)
+        }
+    }
+
+    nonisolated static func isImportablePDF(_ url: URL) -> Bool {
+        
+        guard url.pathExtension.lowercased() == "pdf", let document = PDFDocument(url: url) else {
+            return false
+        }
+
+        return document.pageCount > 0 || document.isLocked
+    }   
 }

@@ -381,6 +381,34 @@ final class FixedStorageOwnership {
         
     }
     
+
+    func requireOwnership(of directory: URL) throws {
+        let marker = try Self.readMarker(in: directory)
+        
+        _ = try Self.verify(marker?.ownerID, against: readOwnerID())
+    }
+
+    func resetOwnerID() throws {
+        try deleteOwnerID()
+    }
+
+    
+    
+    @discardableResult
+    nonisolated static func verify(_ folderOwner: UUID?, against owner: @autoclosure () throws -> UUID?) throws -> UUID {
+        
+        guard let folderOwner else {
+            throw AppError.error("Choose this Fixed folder again in Settings before changing its files.")
+        }
+
+        guard folderOwner == (try owner()) else {
+            throw AppError.error("This folder is assigned to another Mac. Choose a different folder.")
+        }
+
+        return folderOwner
+    }
+    
+    
     // UUID
     @discardableResult
     func claim(_ directory: URL) throws -> UUID {
@@ -422,32 +450,8 @@ final class FixedStorageOwnership {
         }
     }
 
-    func requireOwnership(of directory: URL) throws {
-        let marker = try Self.readMarker(in: directory)
-        
-        _ = try Self.verify(marker?.ownerID, against: readOwnerID())
-    }
-
-    func resetOwnerID() throws {
-        try deleteOwnerID()
-    }
-
     nonisolated static func requireOwnership(of directory: URL, ownerID: UUID) throws {
         _ = try verify(readMarker(in: directory)?.ownerID, against: ownerID)
-    }
-
-    @discardableResult
-    nonisolated static func verify(_ folderOwner: UUID?, against owner: @autoclosure () throws -> UUID?) throws -> UUID {
-        
-        guard let folderOwner else {
-            throw AppError.error("Choose this Fixed folder again in Settings before changing its files.")
-        }
-
-        guard folderOwner == (try owner()) else {
-            throw AppError.error("This folder is assigned to another Mac. Choose a different folder.")
-        }
-
-        return folderOwner
     }
 
     private nonisolated static func markerURL(_ directory: URL) -> URL {
@@ -520,6 +524,8 @@ final class FixedStorageOwnership {
 
         return marker
     }
+    
+    
 }
 
 // Keychain

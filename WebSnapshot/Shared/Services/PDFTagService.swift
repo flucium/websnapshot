@@ -2,13 +2,6 @@ import Foundation
 import SwiftData
 
 enum PDFTagService {
-    nonisolated static func displayName(_ input: String) -> String {
-        PDFTagName.display(input)
-    }
-
-    nonisolated static func normalizedName(_ input: String) -> String {
-        PDFTagName.normalized(input)
-    }
 
     static func tagNames(_ tags: [PDFTag]) -> [String] {
         sortedTagNames(tags.map(\.name))
@@ -144,6 +137,15 @@ enum PDFTagService {
         }
 
     }
+    
+    nonisolated static func displayName(_ input: String) -> String {
+        PDFTagName.display(input)
+    }
+
+    nonisolated static func normalizedName(_ input: String) -> String {
+        PDFTagName.normalized(input)
+    }
+
 
     private static func uniqueTags(_ names: [String]) -> [(name: String, normalizedName: String)] {
 

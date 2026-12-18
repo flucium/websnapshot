@@ -12,6 +12,233 @@ nonisolated struct SyncFileStore: Sendable {
         return home.appendingPathComponent("Library/Mobile Documents/com~apple~CloudDocs", isDirectory: true)
     }
 
+    func containsDirectory(_ directory: URL) throws -> Bool {
+        
+        let accessingRoot = root.startAccessingSecurityScopedResource()
+        
+        let accessingDirectory = directory.startAccessingSecurityScopedResource()
+
+        defer {
+            if accessingDirectory {
+                directory.stopAccessingSecurityScopedResource()
+            }
+
+            if accessingRoot {
+                root.stopAccessingSecurityScopedResource()
+            }
+        }
+
+        var relationship = FileManager.URLRelationship.other
+
+        try FileManager.default.getRelationship(&relationship, ofDirectoryAt: root.resolvingSymlinksInPath(), toItemAt: directory.resolvingSymlinksInPath())
+
+        return relationship == .same || relationship == .contains
+    }
+
+    func fileURL(_ relativePath: String) throws -> URL {
+
+        guard relativePath.lowercased().hasSuffix(".pdf") else {
+            throw SyncStoreError.unsafePath
+        }
+
+        return try containedURL(relativePath)
+    }
+
+    func containedURL(_ relativePath: String) throws -> URL {
+        
+        let components = relativePath.split(separator: "/", omittingEmptySubsequences: false)
+        
+        
+        guard !relativePath.hasPrefix("/"), !components.isEmpty, components.allSatisfy({
+            
+            !$0.isEmpty && $0 != "." && $0 != ".."
+            
+        }) else {
+        
+            throw SyncStoreError.unsafePath
+        
+        }
+        
+        let file = root.appendingPathComponent(relativePath).standardizedFileURL
+        
+        let base = root.resolvingSymlinksInPath().standardizedFileURL.path + "/"
+        
+        var checked = root.resolvingSymlinksInPath().standardizedFileURL
+        
+        for component in components {
+        
+            let next = checked.appendingPathComponent( String(component) )
+            
+            if let target = try? FileManager.default.destinationOfSymbolicLink( atPath: next.path) {
+                
+                checked = (target.hasPrefix("/") ? URL( fileURLWithPath: target) : next.deletingLastPathComponent().appendingPathComponent(target)).resolvingSymlinksInPath()
+                
+            } else {
+                checked = next.resolvingSymlinksInPath()
+            }
+            
+            guard checked.standardizedFileURL.path.hasPrefix(base) else {
+            
+                throw SyncStoreError.unsafePath
+                
+            }
+            
+        }
+        
+        return file
+        
+    }
+
+
+    func relativePath(_ url: URL) throws -> String {
+        let base = root.standardizedFileURL.path + "/"
+
+        guard url.standardizedFileURL.path.hasPrefix(base) else {
+            throw SyncStoreError.unsafePath
+        }
+
+        let path = String(url.standardizedFileURL.path.dropFirst(base.count))
+
+        _ = try fileURL(path)
+
+        return path
+    }
+
+    func currentLocation(_ syncPDFLocation: SyncPDFLocation, preferredURL: URL? = nil, cache: inout SyncIndexStore.Cache) throws -> SyncPDFLocation? {
+        let expected = try fileURL(syncPDFLocation.relativePath)
+
+        var source = expected
+
+        if let preferredURL, (try? relativePath(preferredURL)) != nil, Self.isLocallyAvailable(preferredURL) {
+            source = preferredURL
+        } else if !Self.isLocallyAvailable(expected) {
+            return nil
+        }
+
+        var current = syncPDFLocation
+
+        current.relativePath = try relativePath(source)
+        current.contentHash = try cache.contentHash(source)
+
+        return current
+    }
+
+    func versionedURL(_ id: UUID, _ source: URL, _ hash: String) throws -> URL {
+        try Self.withVersionLock {
+            let path = Self.relativePath(id, hash, source.lastPathComponent)
+
+            var destination = try fileURL(path)
+
+            var suffix = 2
+
+            while try Self.isPresent(destination) {
+                if try Self.contentHash(destination) == hash {
+                    return destination
+                }
+
+                destination = try fileURL(Self.relativePath(id, hash, URL.pdfFileName(source.lastPathComponent, nil, " \(suffix)")))
+                suffix += 1
+            }
+
+            try Self.copy(source, to: destination, expectedHash: hash)
+
+            return destination
+        }
+    }
+
+
+    func deletionURLs(_ relativePath: String) throws -> [URL] {
+        let components = relativePath.split(separator: "/", omittingEmptySubsequences: false)
+
+        guard components.count == 2, components[0] == "PDFs",
+              let id = UUID(uuidString: String(components[1])), relativePath == Self.versionDirectory(id) else {
+            return [try fileURL(relativePath)]
+        }
+
+        let directory = try containedURL(relativePath)
+        let parent = directory.deletingLastPathComponent()
+
+        guard try !Self.isPresent(parent) || parent.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink != true else {
+            return []
+        }
+
+        var paths: Set<String> = []
+
+        for version in try Self.versionDirectoryContents(directory) {
+            let hash = version.lastPathComponent
+
+            guard hash.count == 64, hash.allSatisfy({ "0123456789abcdef".contains($0) }) else {
+                continue
+            }
+
+            for file in try Self.versionDirectoryContents(version) {
+                let values = try file.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
+
+                guard values.isRegularFile == true, values.isSymbolicLink != true else {
+                    continue
+                }
+
+                let name = file.lastPathComponent
+                let pdfName = name.hasPrefix(".") && name.hasSuffix(".icloud") ? String(name.dropFirst().dropLast(".icloud".count)) : name
+
+                if pdfName.lowercased().hasSuffix(".pdf") {
+                    paths.insert("\(relativePath)/\(hash)/\(pdfName)")
+                }
+            }
+        }
+
+        return try paths.sorted().map { try fileURL($0) }
+    }
+    
+    
+    func write(_ data: Data, _ fileName: String, _ id: UUID) throws -> (url: URL, hash: String) {
+        let accessing = root.startAccessingSecurityScopedResource()
+
+        defer {
+            if accessing {
+                root.stopAccessingSecurityScopedResource()
+            }
+        }
+
+        let hash = SHA256.hash(data: data).map {
+            String(format: "%02x", $0)
+        }.joined()
+
+        let destination = try fileURL(Self.relativePath(id, hash, fileName))
+
+        try FileManager.default.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
+
+        try Self.coordinatedWrite(destination) {
+            try data.write(to: $0, options: .atomic)
+        }
+
+        return (destination, hash)
+    }
+
+    func write(_ data: Data, _ fileName: String, _ id: UUID, register: (URL, String) throws -> Void) throws -> URL {
+        
+        let accessing = root.startAccessingSecurityScopedResource()
+
+        defer {
+            if accessing {
+                root.stopAccessingSecurityScopedResource()
+            }
+        }
+
+        let (destination, hash) = try write(data, fileName, id)
+
+        do {
+            try register(destination, hash)
+        } catch {
+            try? Self.remove(destination)
+            
+            throw error
+        }
+
+        return destination
+    }
+
+    
     static func cloudDrive(_ selection: URL) throws -> URL {
         
         let selected = selection.resolvingSymlinksInPath().standardizedFileURL
@@ -111,84 +338,8 @@ nonisolated struct SyncFileStore: Sendable {
         
         return folder
     }
-
-    func containsDirectory(_ directory: URL) throws -> Bool {
-        
-        let accessingRoot = root.startAccessingSecurityScopedResource()
-        
-        let accessingDirectory = directory.startAccessingSecurityScopedResource()
-
-        defer {
-            if accessingDirectory {
-                directory.stopAccessingSecurityScopedResource()
-            }
-
-            if accessingRoot {
-                root.stopAccessingSecurityScopedResource()
-            }
-        }
-
-        var relationship = FileManager.URLRelationship.other
-
-        try FileManager.default.getRelationship(&relationship, ofDirectoryAt: root.resolvingSymlinksInPath(), toItemAt: directory.resolvingSymlinksInPath())
-
-        return relationship == .same || relationship == .contains
-    }
-
-    func fileURL(_ relativePath: String) throws -> URL {
-
-        guard relativePath.lowercased().hasSuffix(".pdf") else {
-            throw SyncStoreError.unsafePath
-        }
-
-        return try containedURL(relativePath)
-    }
-
-    func containedURL(_ relativePath: String) throws -> URL {
-        
-        let components = relativePath.split(separator: "/", omittingEmptySubsequences: false)
-        
-        
-        guard !relativePath.hasPrefix("/"), !components.isEmpty, components.allSatisfy({
-            
-            !$0.isEmpty && $0 != "." && $0 != ".."
-            
-        }) else {
-        
-            throw SyncStoreError.unsafePath
-        
-        }
-        
-        let file = root.appendingPathComponent(relativePath).standardizedFileURL
-        
-        let base = root.resolvingSymlinksInPath().standardizedFileURL.path + "/"
-        
-        var checked = root.resolvingSymlinksInPath().standardizedFileURL
-        
-        for component in components {
-        
-            let next = checked.appendingPathComponent( String(component) )
-            
-            if let target = try? FileManager.default.destinationOfSymbolicLink( atPath: next.path) {
-                
-                checked = (target.hasPrefix("/") ? URL( fileURLWithPath: target) : next.deletingLastPathComponent().appendingPathComponent(target)).resolvingSymlinksInPath()
-                
-            } else {
-                checked = next.resolvingSymlinksInPath()
-            }
-            
-            guard checked.standardizedFileURL.path.hasPrefix(base) else {
-            
-                throw SyncStoreError.unsafePath
-                
-            }
-            
-        }
-        
-        return file
-        
-    }
-
+    
+    
     static func versionDirectory(_ id: UUID) -> String {
         "PDFs/\(id.uuidString)"
     }
@@ -196,63 +347,7 @@ nonisolated struct SyncFileStore: Sendable {
     static func relativePath(_ id: UUID, _ hash: String, _ fileName: String) -> String {
         "\(versionDirectory(id))/\(hash)/\(URL(fileURLWithPath: fileName).lastPathComponent)"
     }
-
-    func relativePath(_ url: URL) throws -> String {
-        let base = root.standardizedFileURL.path + "/"
-
-        guard url.standardizedFileURL.path.hasPrefix(base) else {
-            throw SyncStoreError.unsafePath
-        }
-
-        let path = String(url.standardizedFileURL.path.dropFirst(base.count))
-
-        _ = try fileURL(path)
-
-        return path
-    }
-
-    func currentLocation(_ syncPDFLocation: SyncPDFLocation, preferredURL: URL? = nil, cache: inout SyncIndexStore.Cache) throws -> SyncPDFLocation? {
-        let expected = try fileURL(syncPDFLocation.relativePath)
-
-        var source = expected
-
-        if let preferredURL, (try? relativePath(preferredURL)) != nil, Self.isLocallyAvailable(preferredURL) {
-            source = preferredURL
-        } else if !Self.isLocallyAvailable(expected) {
-            return nil
-        }
-
-        var current = syncPDFLocation
-
-        current.relativePath = try relativePath(source)
-        current.contentHash = try cache.contentHash(source)
-
-        return current
-    }
-
-    func versionedURL(_ id: UUID, _ source: URL, _ hash: String) throws -> URL {
-        try Self.withVersionLock {
-            let path = Self.relativePath(id, hash, source.lastPathComponent)
-
-            var destination = try fileURL(path)
-
-            var suffix = 2
-
-            while try Self.isPresent(destination) {
-                if try Self.contentHash(destination) == hash {
-                    return destination
-                }
-
-                destination = try fileURL(Self.relativePath(id, hash, URL.pdfFileName(source.lastPathComponent, nil, " \(suffix)")))
-                suffix += 1
-            }
-
-            try Self.copy(source, to: destination, expectedHash: hash)
-
-            return destination
-        }
-    }
-
+    
     static func withVersionLock<T>(_ operation: () throws -> T) rethrows -> T {
         versionLock.lock()
 
@@ -262,124 +357,7 @@ nonisolated struct SyncFileStore: Sendable {
 
         return try operation()
     }
-
-    func deletionURLs(_ relativePath: String) throws -> [URL] {
-        let components = relativePath.split(separator: "/", omittingEmptySubsequences: false)
-
-        guard components.count == 2, components[0] == "PDFs",
-              let id = UUID(uuidString: String(components[1])), relativePath == Self.versionDirectory(id) else {
-            return [try fileURL(relativePath)]
-        }
-
-        let directory = try containedURL(relativePath)
-        let parent = directory.deletingLastPathComponent()
-
-        guard try !Self.isPresent(parent) || parent.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink != true else {
-            return []
-        }
-
-        var paths: Set<String> = []
-
-        for version in try Self.versionDirectoryContents(directory) {
-            let hash = version.lastPathComponent
-
-            guard hash.count == 64, hash.allSatisfy({ "0123456789abcdef".contains($0) }) else {
-                continue
-            }
-
-            for file in try Self.versionDirectoryContents(version) {
-                let values = try file.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
-
-                guard values.isRegularFile == true, values.isSymbolicLink != true else {
-                    continue
-                }
-
-                let name = file.lastPathComponent
-                let pdfName = name.hasPrefix(".") && name.hasSuffix(".icloud") ? String(name.dropFirst().dropLast(".icloud".count)) : name
-
-                if pdfName.lowercased().hasSuffix(".pdf") {
-                    paths.insert("\(relativePath)/\(hash)/\(pdfName)")
-                }
-            }
-        }
-
-        return try paths.sorted().map { try fileURL($0) }
-    }
-
-    private static func versionDirectoryContents(_ directory: URL) throws -> [URL] {
-        do {
-            let values = try directory.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
-
-            guard values.isDirectory == true, values.isSymbolicLink != true else {
-                return []
-            }
-
-            return try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
-        } catch {
-            guard FileIO.isMissingFileError(error) else {
-                throw error
-            }
-
-            return []
-        }
-    }
-
-    private static func isLocallyAvailable(_ url: URL) -> Bool {
-        guard let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .ubiquitousItemDownloadingStatusKey]),
-              values.isRegularFile == true, values.ubiquitousItemDownloadingStatus != .notDownloaded else {
-            return false
-        }
-
-        return FileManager.default.fileExists(atPath: url.path)
-    }
-
-    func write(_ data: Data, _ fileName: String, _ id: UUID) throws -> (url: URL, hash: String) {
-        let accessing = root.startAccessingSecurityScopedResource()
-
-        defer {
-            if accessing {
-                root.stopAccessingSecurityScopedResource()
-            }
-        }
-
-        let hash = SHA256.hash(data: data).map {
-            String(format: "%02x", $0)
-        }.joined()
-
-        let destination = try fileURL(Self.relativePath(id, hash, fileName))
-
-        try FileManager.default.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
-
-        try Self.coordinatedWrite(destination) {
-            try data.write(to: $0, options: .atomic)
-        }
-
-        return (destination, hash)
-    }
-
-    func write(_ data: Data, _ fileName: String, _ id: UUID, register: (URL, String) throws -> Void) throws -> URL {
-        
-        let accessing = root.startAccessingSecurityScopedResource()
-
-        defer {
-            if accessing {
-                root.stopAccessingSecurityScopedResource()
-            }
-        }
-
-        let (destination, hash) = try write(data, fileName, id)
-
-        do {
-            try register(destination, hash)
-        } catch {
-            try? Self.remove(destination)
-            
-            throw error
-        }
-
-        return destination
-    }
-
+    
     static func remove(_ url: URL) throws {
         try coordinatedWrite(url) {
             if FileManager.default.fileExists(atPath: $0.path) {
@@ -583,4 +561,33 @@ nonisolated struct SyncFileStore: Sendable {
         
         return try result.get()
     }
+    
+    private static func versionDirectoryContents(_ directory: URL) throws -> [URL] {
+        do {
+            let values = try directory.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
+
+            guard values.isDirectory == true, values.isSymbolicLink != true else {
+                return []
+            }
+
+            return try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+        } catch {
+            guard FileIO.isMissingFileError(error) else {
+                throw error
+            }
+
+            return []
+        }
+    }
+
+    private static func isLocallyAvailable(_ url: URL) -> Bool {
+        guard let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .ubiquitousItemDownloadingStatusKey]),
+              values.isRegularFile == true, values.ubiquitousItemDownloadingStatus != .notDownloaded else {
+            return false
+        }
+
+        return FileManager.default.fileExists(atPath: url.path)
+    }
+
+    
 }
