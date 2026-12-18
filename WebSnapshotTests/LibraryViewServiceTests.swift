@@ -291,6 +291,54 @@ final class LibraryViewServiceTests: XCTestCase {
     }
 
     @MainActor
+    func testShowSavedPDFClearsFiltersAndInvalidatesPendingOpen() {
+        let state = LibraryViewState()
+        let previous = PDFFile(URL(fileURLWithPath: "/tmp/Previous.pdf"))
+        let destination = URL(fileURLWithPath: "/tmp/Article 2.pdf")
+        state.searchText = "Previous"
+        state.selectedSearchMode = .title
+        state.selectedTag = .tag("research")
+        state.showFavoritesOnly = true
+        state.selectSnapshotVersion(previous)
+        state.selectedPDFFile = previous
+        let pending = state.beginOpeningPDF()
+        state.downloadingPDFs.insert(previous.persistentModelID)
+
+        state.showSavedPDF(destination)
+        state.completeOpeningPDF(previous, for: pending)
+
+        XCTAssertEqual(state.pendingSavedPDFURL, destination)
+        XCTAssertNil(state.selectedPDFFile)
+        XCTAssertNil(state.selectedPDFRowID)
+        XCTAssertNil(state.selectedSnapshotVersionID)
+        XCTAssertTrue(state.downloadingPDFs.isEmpty)
+        XCTAssertTrue(state.searchText.isEmpty)
+        XCTAssertEqual(state.selectedSearchMode, .all)
+        XCTAssertEqual(state.selectedTag, .all)
+        XCTAssertFalse(state.showFavoritesOnly)
+    }
+
+    @MainActor
+    func testResetFiltersPreservesSelectedVersion() {
+        let state = LibraryViewState()
+        let selected = PDFFile(URL(fileURLWithPath: "/tmp/Article.pdf"))
+        state.selectSnapshotVersion(selected)
+        state.searchText = "article"
+        state.selectedSearchMode = .tag
+        state.selectedTag = .untagged
+        state.showFavoritesOnly = true
+
+        state.resetFilters()
+
+        XCTAssertTrue(state.searchText.isEmpty)
+        XCTAssertEqual(state.selectedSearchMode, .all)
+        XCTAssertEqual(state.selectedTag, .all)
+        XCTAssertFalse(state.showFavoritesOnly)
+        XCTAssertEqual(state.selectedPDFRowID, selected.persistentModelID)
+        XCTAssertEqual(state.selectedSnapshotVersionID, selected.persistentModelID)
+    }
+
+    @MainActor
     func testSearchModesMatchTitleAndTags() {
         let pdfFile = PDFFile(URL(fileURLWithPath: "/tmp/Quarterly Report.pdf"))
         pdfFile.tags = [

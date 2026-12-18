@@ -111,6 +111,9 @@ final class PDFContentServiceTests: XCTestCase {
         defer { fixture.remove() }
         try Data("Not a PDF".utf8).write(to: fixture.url)
 
+        let thumbnail = try await PDFThumbnailStore.shared.thumbnail(fixture.url, nil)
+        XCTAssertNil(thumbnail)
+
         do {
             _ = try await PDFContentService().text(fixture.url)
             XCTFail("Invalid PDF should be rejected")
@@ -130,10 +133,19 @@ final class PDFContentServiceTests: XCTestCase {
         } catch is CancellationError {}
     }
 
-    func testFingerprintDetectsAtomicReplacementWithSameSizeAndDate() throws {
+    func testFingerprintDetectsAtomicReplacementWithSameSizeAndDate() async throws {
         let fixture = try ContentSearchFixture(["Original"])
         defer { fixture.remove() }
         let original = try PDFContentService.fingerprint(fixture.url)
+        let store = PDFThumbnailStore.shared
+        let first = try await store.thumbnail(fixture.url, nil)
+        let thumbnail = try XCTUnwrap(first)
+        XCTAssertEqual(thumbnail.width, 144)
+        XCTAssertEqual(thumbnail.height, 47)
+
+        let cached = try await store.thumbnail(fixture.url, nil)
+        XCTAssertTrue(cached === thumbnail)
+
         let attributes = try FileManager.default.attributesOfItem(atPath: fixture.url.path)
         let data = try Data(contentsOf: fixture.url)
         try data.write(to: fixture.url, options: .atomic)
@@ -142,6 +154,8 @@ final class PDFContentServiceTests: XCTestCase {
             ofItemAtPath: fixture.url.path
         )
         XCTAssertNotEqual(try PDFContentService.fingerprint(fixture.url), original)
+        let updated = try await store.thumbnail(fixture.url, nil)
+        XCTAssertFalse(try XCTUnwrap(updated) === thumbnail)
     }
 }
 

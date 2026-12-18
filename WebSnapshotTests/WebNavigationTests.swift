@@ -92,13 +92,69 @@ final class WebNavigationTests: XCTestCase {
         XCTAssertFalse(state.isCurrentLoad(second))
     }
 
-    func testNewLoadAndClearCancelPendingSavesWithoutAffectingLaterSaves() throws {
+    func testSaveRequiresALoadedPageMatchingTheAddressField() async throws {
         let state = FetchViewState()
+        state.searchText = "https://example.invalid/article"
+        XCTAssertFalse(state.canSave)
+        XCTAssertNil(state.beginSave())
+
+        try await loadArticle(state)
+        XCTAssertTrue(state.canSave)
+
+        let address = state.searchText
+        state.searchText = "https://example.invalid/another-article"
+        XCTAssertFalse(state.canSave)
+        XCTAssertNil(state.beginSave())
+
+        state.searchText = address
+        state.failedOperation = .load
+        XCTAssertFalse(state.canSave)
+        XCTAssertNil(state.beginSave())
+
+        state.failedOperation = .save
+        let request = try XCTUnwrap(state.beginSave())
+        XCTAssertFalse(state.canSave)
+        state.finishSave(request)
+        XCTAssertTrue(state.canSave)
+    }
+
+    func testSavedPDFConfirmationIsClearedByNewRequestsAndClear() async throws {
+        let state = FetchViewState()
+        try await loadArticle(state)
+        let destination = URL(fileURLWithPath: "/tmp/Article.pdf")
+        state.savedPDFURL = destination
+
+        let load = state.beginLoad()
+        XCTAssertNil(state.savedPDFURL)
+        XCTAssertTrue(state.isLoading)
+        XCTAssertNil(state.beginSave())
+        state.finishLoad(load)
+
+        let save = try XCTUnwrap(state.beginSave())
+        state.savedPDFURL = destination
+        state.finishSave(save)
+        XCTAssertEqual(state.savedPDFURL, destination)
+
+        let nextSave = try XCTUnwrap(state.beginSave())
+        XCTAssertNil(state.savedPDFURL)
+        state.savedPDFURL = destination
+        state.finishSave(nextSave)
+        state.clear()
+        XCTAssertNil(state.savedPDFURL)
+        XCTAssertFalse(state.canSave)
+        XCTAssertTrue(state.searchText.isEmpty)
+    }
+
+    func testNewLoadAndClearCancelPendingSavesWithoutAffectingLaterSaves() async throws {
+        let state = FetchViewState()
+        try await loadArticle(state)
         let first = try XCTUnwrap(state.beginSave())
         XCTAssertNil(state.beginSave(), "Repeated Save clicks must not start concurrent exports")
-        _ = state.beginLoad()
+        let load = state.beginLoad()
         XCTAssertFalse(state.isCurrentSave(first))
         XCTAssertFalse(state.isSaving)
+        XCTAssertNil(state.beginSave())
+        state.finishLoad(load)
 
         let second = try XCTUnwrap(state.beginSave())
         state.finishSave(first)
@@ -111,6 +167,7 @@ final class WebNavigationTests: XCTestCase {
 
     func testCancellingASaveWaitsForCleanupAndRejectsLateProgress() async throws {
         let state = FetchViewState()
+        try await loadArticle(state)
         let first = try XCTUnwrap(state.beginSave())
         state.updateExportState(WebPDFExportState(height: 1200), first)
 
@@ -139,5 +196,18 @@ final class WebNavigationTests: XCTestCase {
         state.updateExportState(WebPDFExportState(height: 2000), second)
         XCTAssertEqual(state.exportState?.height, 2000)
         state.finishSave(second)
+    }
+
+    private func loadArticle(_ state: FetchViewState) async throws {
+        var configuration = WebPage.Configuration()
+        configuration.websiteDataStore = .nonPersistent()
+        let page = WebPage(configuration: configuration)
+        let url = try XCTUnwrap(URL(string: "https://example.invalid/article"))
+        try await WebService.waitForNavigation(page.load(
+            html: "<html><body>Article</body></html>",
+            baseURL: url
+        ))
+        state.webPage = page
+        state.searchText = try XCTUnwrap(page.url).absoluteString
     }
 }
