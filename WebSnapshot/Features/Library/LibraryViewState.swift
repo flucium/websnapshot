@@ -107,6 +107,8 @@ final class LibraryViewState:ObservableObject{
 
     @Published var selectedTag: TagSelection = .all
 
+    @Published var pendingSavedPDFURL: URL?
+
     @Published var downloadingPDFs: Set<PersistentIdentifier> = []
 
     @Published var tagEditorPDFFile: PDFFile?
@@ -250,6 +252,28 @@ final class LibraryViewState:ObservableObject{
         isTranslationPresented = false
         
         translatedText = String()
+    }
+
+    func resetFilters() {
+        searchText = String()
+
+        selectedSearchMode = .all
+
+        showFavoritesOnly = false
+
+        selectedTag = .all
+    }
+
+    func showSavedPDF(_ url: URL) {
+        cancelOpeningPDF()
+
+        selectedPDFFile = nil
+
+        selectedPDFRowID = nil
+
+        resetFilters()
+
+        pendingSavedPDFURL = url
     }
 
     func selectSnapshotVersion(_ pdfFile: PDFFile) {
