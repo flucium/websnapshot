@@ -143,7 +143,7 @@ extension PDFPreviewRequest {
             needsDownload = false
         }
 
-        self.init(fileName: fileName, url: resolution, syncFolder: syncFolder, needsDownload: needsDownload)
+        self.init(url: resolution, syncFolder: syncFolder, fileName: fileName, needsDownload: needsDownload)
     }
 
     private static func isWaitingForDownload(_ url: URL, _ syncFolder: URL?, _ isSynced: Bool) -> Bool {
