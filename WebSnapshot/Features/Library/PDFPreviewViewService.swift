@@ -1,5 +1,6 @@
 import Foundation
 import PDFKit
+import CoreGraphics
 
 @MainActor
 final class PDFPreviewViewService {
@@ -57,6 +58,54 @@ final class PDFPreviewViewService {
                 let pageTop = try PDFContentService.render(page, 144, maximumHeightRatio: 1.15)
 
                 return PDFPreviewViewState.PreviewImages(fullPage: fullPage, pageTop: pageTop)
+            }
+        }
+    }
+}
+
+actor PDFThumbnailStore {
+    static let shared = PDFThumbnailStore()
+
+    private let images = NSCache<NSString, CGImage>()
+
+    private init() {
+        images.countLimit = 128
+    }
+
+    func thumbnail(_ url: URL, _ syncFolder: URL?) throws -> CGImage? {
+        try Task.checkCancellation()
+
+        return try withPDFPreviewAccess(url, syncFolder) {
+            let fingerprint = try PDFContentService.fingerprint(url)
+
+            let key = "\(url.path):\(fingerprint)" as NSString
+
+            if let image = images.object(forKey: key) {
+                return image
+            }
+
+            return try SyncFileStore.coordinatedRead(url) {
+                file in
+
+                try Task.checkCancellation()
+
+                guard let document = PDFDocument(url: file), !document.isLocked, let page = document.page(at: 0) else {
+                    return nil
+                }
+
+                let bounds = page.bounds(for: .cropBox)
+
+                let width = page.rotation.isMultiple(of: 180) ? bounds.width : bounds.height
+
+                guard width.isFinite, width > 0 else {
+                    return nil
+                }
+
+                let image = try PDFContentService.render(page, 72 * 144 / width, maximumHeightRatio: 1.25)
+
+                images.setObject(image, forKey: key)
+
+                return image
             }
         }
     }
