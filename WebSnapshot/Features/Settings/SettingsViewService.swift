@@ -103,47 +103,6 @@ final class SettingsViewService {
         }
     }
 
-    @discardableResult
-    static func saveStorage(_ settingsViewState: SettingsViewState,_ modelContext: ModelContext,_ storage: StorageSettings.Storage, _ librarySyncService: LibrarySyncService) -> Bool {
-        
-        do {
-            guard try StorageSettingsService.load(modelContext).storage != storage else {
-                return true
-            }
-
-            try StorageSettingsService.save(modelContext, storage, librarySyncService)
-            
-            clearError(settingsViewState)
-            
-            return true
-        } catch {
-            handle(error, "Storage Could Not Be Changed", "Save storage setting", settingsViewState)
-            
-            return false
-        }
-    }
-
-    @discardableResult
-    static func saveDeletion(_ settingsViewState: SettingsViewState, _ modelContext: ModelContext, _ confirmBeforeDeleting: Bool, _ moveDeletedFilesToTrash: Bool) -> Bool {
-        
-        do {
-            let settings = try StorageSettingsService.load(modelContext)
-
-            guard settings.confirmBeforeDeleting != confirmBeforeDeleting || settings.moveDeletedFilesToTrash != moveDeletedFilesToTrash else {
-                return true
-            }
-
-            try StorageSettingsService.saveDeletion(modelContext, confirmBeforeDeleting, moveDeletedFilesToTrash)
-
-            clearError(settingsViewState)
-
-            return true
-        } catch {
-            handle(error, "Deletion Settings Could Not Be Changed", "Save deletion settings", settingsViewState)
-
-            return false
-        }
-    }
 
     static func chooseFixedStorage(_ settingsViewState: SettingsViewState,_ modelContext: ModelContext,_ fixedStoragePath: String?, _ librarySyncService: LibrarySyncService) {
         
@@ -192,26 +151,6 @@ final class SettingsViewService {
         }
     }
 
-    @discardableResult
-    static func deleteLibrary(_ settingsViewState: SettingsViewState, _ context: ModelContext, _ librarySyncService: LibrarySyncService, libraryContentService: LibraryContentService) -> Bool {
-        
-        guard !libraryContentService.state.isRefreshingCache else {
-            return false
-        }
-
-        do {
-            try LibraryService.deleteAll(context, librarySyncService)
-            
-            libraryContentService.libraryDidClear()
-            
-            clearError(settingsViewState)
-            
-            return true
-        } catch {
-            handle(error, "Library Could Not Be Deleted", "Delete all library files and tags", settingsViewState)
-            return false
-        }
-    }
 
     static func confirmResetWebSnapshot(_ settingsViewState: SettingsViewState, _ context: ModelContext, _ librarySyncService: LibrarySyncService, libraryContentService: LibraryContentService) {
        
@@ -278,6 +217,69 @@ final class SettingsViewService {
                 
                 handle(failure, "Folder Owner ID Could Not Be Reset", "Reset folder owner ID", settingsViewState)
             }
+        }
+    }
+    
+    @discardableResult
+    static func saveStorage(_ settingsViewState: SettingsViewState,_ modelContext: ModelContext,_ storage: StorageSettings.Storage, _ librarySyncService: LibrarySyncService) -> Bool {
+        
+        do {
+            guard try StorageSettingsService.load(modelContext).storage != storage else {
+                return true
+            }
+
+            try StorageSettingsService.save(modelContext, storage, librarySyncService)
+            
+            clearError(settingsViewState)
+            
+            return true
+        } catch {
+            handle(error, "Storage Could Not Be Changed", "Save storage setting", settingsViewState)
+            
+            return false
+        }
+    }
+
+    @discardableResult
+    static func saveDeletion(_ settingsViewState: SettingsViewState, _ modelContext: ModelContext, _ confirmBeforeDeleting: Bool, _ moveDeletedFilesToTrash: Bool) -> Bool {
+        
+        do {
+            let settings = try StorageSettingsService.load(modelContext)
+
+            guard settings.confirmBeforeDeleting != confirmBeforeDeleting || settings.moveDeletedFilesToTrash != moveDeletedFilesToTrash else {
+                return true
+            }
+
+            try StorageSettingsService.saveDeletion(modelContext, confirmBeforeDeleting, moveDeletedFilesToTrash)
+
+            clearError(settingsViewState)
+
+            return true
+        } catch {
+            handle(error, "Deletion Settings Could Not Be Changed", "Save deletion settings", settingsViewState)
+
+            return false
+        }
+    }
+    
+    @discardableResult
+    static func deleteLibrary(_ settingsViewState: SettingsViewState, _ context: ModelContext, _ librarySyncService: LibrarySyncService, libraryContentService: LibraryContentService) -> Bool {
+        
+        guard !libraryContentService.state.isRefreshingCache else {
+            return false
+        }
+
+        do {
+            try LibraryService.deleteAll(context, librarySyncService)
+            
+            libraryContentService.libraryDidClear()
+            
+            clearError(settingsViewState)
+            
+            return true
+        } catch {
+            handle(error, "Library Could Not Be Deleted", "Delete all library files and tags", settingsViewState)
+            return false
         }
     }
 
