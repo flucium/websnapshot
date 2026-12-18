@@ -7,6 +7,10 @@ final class FetchViewService {
     
     static func loadWebPage(_ fetchViewState: FetchViewState) {
     
+        guard !fetchViewState.isSaving else {
+            return
+        }
+
         let input = fetchViewState.searchText
         
         let requestID = fetchViewState.beginLoad()
@@ -18,7 +22,7 @@ final class FetchViewService {
         fetchViewState.loadTask = Task {
             do {
                 
-                _ = try await fetch(input) {
+                let page = try await fetch(input) {
                     page in
                     
                     guard fetchViewState.isCurrentLoad(requestID) else {
@@ -34,6 +38,10 @@ final class FetchViewService {
                     return
                 }
                 
+                if fetchViewState.searchText == input, let url = page.url, url.isSupportedWebURL {
+                    fetchViewState.searchText = url.absoluteString
+                }
+
                 fetchViewState.appError = nil
                 
                 fetchViewState.failedOperation = nil
@@ -88,20 +96,22 @@ final class FetchViewService {
 
                 let storageSettings = try modelContext.fetch(FetchDescriptor<StorageSettings>())
 
-                guard try LibraryService.savePDF(document.data, URL.pdfFileName(page.title, sourceURL), modelContext, storageSettings, librarySyncService, sourceURL: sourceURL, chooseDestination: {
+                guard let savedURL = try LibraryService.savePDF(document.data, URL.pdfFileName(page.title, sourceURL), modelContext, storageSettings, librarySyncService, sourceURL: sourceURL, chooseDestination: {
                     
                     name in
                     
                     let destination = savePanel(name)
 
                     return Task.isCancelled ? nil : destination
-                }) != nil else {
+                }) else {
                     return
                 }
 
                 fetchViewState.appError = nil
                 
                 fetchViewState.failedOperation = nil
+
+                fetchViewState.savedPDFURL = savedURL
                 
             } catch {
                 guard fetchViewState.isCurrentSave(requestID) else {
