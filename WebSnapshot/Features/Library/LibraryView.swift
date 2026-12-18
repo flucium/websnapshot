@@ -132,10 +132,20 @@ struct LibraryView:View {
             switch alertContent {
                 
             case .error(let appError):
-                AlertModal.show(libraryViewState.errorTitle, appError)
+                return AlertModal.show(libraryViewState.errorTitle, appError)
                 
-            case .importSummary(let title, let message, _):
-                Alert(title: Text(title), message: Text(message), dismissButton: .default(Text("OK")))
+            case .importSummary(let title, let message, let destination, _):
+                
+                if let destination {
+                
+                    let openButton = Alert.Button.default(Text("Open Imported PDF")) {
+                        LibraryViewService.openImportedPDF(libraryViewState, modelContext, destination, librarySyncService)
+                    }
+
+                    return Alert(title: Text(title), message: Text(message), primaryButton: openButton, secondaryButton: .cancel(Text("OK")))
+                }
+
+                return Alert(title: Text(title), message: Text(message), dismissButton: .default(Text("OK")))
                 
             }
         }
