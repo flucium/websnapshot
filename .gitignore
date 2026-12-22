@@ -83,6 +83,8 @@ fastlane/test_output
 # Other
 ARCHITECTURE.md
 default.profraw
+generated_images/
+codex.toml
 
 !version.txt
 !.github
