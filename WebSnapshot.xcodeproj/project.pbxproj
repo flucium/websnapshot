@@ -302,6 +302,9 @@
 			);
 			mainGroup = 9E3A51632FB4497700602CC6;
 			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				9EDB2F5E30DA346D003C8CDB /* XCLocalSwiftPackageReference "../websnapshot-crypto/WebSnapshotCrypto" */,
+			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 9E3A516D2FB4497700602CC6 /* Products */;
 			projectDirPath = "";
@@ -786,6 +789,13 @@
 			defaultConfigurationName = Release;
 		};
 /* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		9EDB2F5E30DA346D003C8CDB /* XCLocalSwiftPackageReference "../websnapshot-crypto/WebSnapshotCrypto" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = "../websnapshot-crypto/WebSnapshotCrypto";
+		};
+/* End XCLocalSwiftPackageReference section */
 	};
 	rootObject = 9E3A51642FB4497700602CC6 /* Project object */;
 }
