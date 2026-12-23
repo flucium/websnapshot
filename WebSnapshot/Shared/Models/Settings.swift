@@ -53,6 +53,14 @@ final class StorageSettings {
     var previousFixedStoragePath: String? = nil
 
     var syncEnabled: Bool = false
+
+    var encryptionEnabled: Bool = false
+
+    var cryptoLibraryID: UUID? = nil
+
+    var cryptoKeyID: UUID? = nil
+
+    var cryptoConfigurationRevision: UInt64? = nil
     
     var confirmBeforeDeleting: Bool = true
 
