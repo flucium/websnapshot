@@ -44,10 +44,19 @@ esac
 [[ -d $2 ]] || fail "WebSnapshotCrypto directory not found: $2"
 app_dir=${1:A}
 crypto_dir=${2:A}
+
+# On case-insensitive volumes, ./websnapshot can name the WebSnapshot source folder.
+if [[ ! -f "$app_dir/WebSnapshot.xcodeproj/project.pbxproj" &&
+      "$app_dir" -ef "${app_dir:h}/WebSnapshot" &&
+      -f "${app_dir:h}/WebSnapshot.xcodeproj/project.pbxproj" ]]; then
+    app_dir=${app_dir:h}
+fi
+
+build_script="$app_dir/build.sh"
 project="$app_dir/WebSnapshot.xcodeproj/project.pbxproj"
 manifest="$crypto_dir/WebSnapshotCrypto/Package.swift"
 
-[[ -f ./build.sh && -r ./build.sh ]] || fail "Cannot read $./build.sh"
+[[ -f $build_script && -r $build_script ]] || fail "Cannot read $build_script"
 [[ -f $project && -r $project ]] || fail "Cannot read $project"
 [[ -f $manifest && -r $manifest ]] || fail "Cannot read $manifest"
 
@@ -73,4 +82,4 @@ fi
     fail "Cannot use $crypto_dir because $expected_dir already exists and points elsewhere."
 
 print -r -- "Building $mode ($app_versions)"
-exec /bin/zsh -f "./build.sh" "$mode"
+exec /bin/zsh -f "$build_script" "$mode"
