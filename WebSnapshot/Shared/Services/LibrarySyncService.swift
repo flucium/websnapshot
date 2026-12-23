@@ -8,6 +8,8 @@ final class LibrarySyncService: ObservableObject {
 
     @Published private(set) var isImportingPDFs = false
 
+    @Published var convertingPDFID: PersistentIdentifier?
+
     
     private var indexCache = SyncIndexStore.Cache()
 
@@ -22,6 +24,8 @@ final class LibrarySyncService: ObservableObject {
     private var isRefreshing = false
 
     let fixedStorageOwnership: FixedStorageOwnership
+
+    let crypto = LibraryCryptoService()
     
     init(fixedStorageOwnership: FixedStorageOwnership? = nil) {
         self.fixedStorageOwnership = fixedStorageOwnership ?? .shared
@@ -52,12 +56,32 @@ final class LibrarySyncService: ObservableObject {
 
     
     func requireReady() throws {
+        guard !crypto.isBusy else {
+            throw AppError.error("Wait for the encryption settings to finish updating.")
+        }
+
         if librarySyncState.isSwitching {
             throw AppError.error("Wait for the library migration to finish before making changes.")
         }
     }
 
+    func requireStorageChange(_ context: ModelContext) throws {
+        
+        guard try Self.settings(context)?.encryptionEnabled != true, !crypto.isUnlocked else {
+            throw AppError.error("Turn off PDF Encryption and lock the folder before changing Storage or Sync.")
+        }
+
+        guard try !LibraryCryptoService.hasEncryptedPDFs(context) else {
+            throw AppError.error("Storage and Sync cannot change while the library contains encrypted PDFs.")
+        }
+        
+    }
+
     func requireNoPDFImport() throws {
+        guard convertingPDFID == nil else {
+            throw AppError.error("Wait for the PDF conversion to finish, then try again.")
+        }
+
         
         guard !isImportingPDFs else {
             throw AppError.error("Wait for the PDF import to finish, then try again.")
@@ -97,6 +121,8 @@ final class LibrarySyncService: ObservableObject {
 
         try reset()
 
+        crypto.lock()
+
         modeGeneration &+= 1
         
         indexCache = SyncIndexStore.Cache()
@@ -115,6 +141,10 @@ final class LibrarySyncService: ObservableObject {
         
         guard try Self.isEnabled(context) != enabled else {
             return
+        }
+
+        if enabled {
+            try requireStorageChange(context)
         }
         
         librarySyncState.isSwitching = true
