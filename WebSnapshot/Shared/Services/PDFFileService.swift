@@ -3,7 +3,7 @@ import SwiftData
 
 @MainActor
 enum PDFFileService {
-    static func register(_ context: ModelContext, _ url: URL, _ sourceURL: URL? = nil, _ displayFileName: String? = nil, allowsReplacingExisting: Bool = true) throws {
+    static func register(_ context: ModelContext, _ url: URL, _ sourceURL: URL? = nil, _ displayFileName: String? = nil, allowsReplacingExisting: Bool = true, fileID: UUID? = nil, contentID: UUID? = nil) throws {
        
         let bookmark = try URL.securityScopedBookmarkData(url)
         
@@ -36,6 +36,10 @@ enum PDFFileService {
             
         } else {
             let pdfFile = PDFFile(url, bookmark, Date(), sourceURL)
+
+            pdfFile.libraryID = fileID
+
+            pdfFile.encryptedContentID = contentID
             
             pdfFile.displayFileName = displayFileName
             
