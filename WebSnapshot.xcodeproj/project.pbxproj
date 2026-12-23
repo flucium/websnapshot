@@ -18,6 +18,7 @@
 		C30000000000000000000002 /* LICENSE_THIRDPARTY in Resources */ = {isa = PBXBuildFile; fileRef = C30000000000000000000012 /* LICENSE_THIRDPARTY */; };
 		D40000000000000000000001 /* HomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9E0A733230C139AC0064A966 /* HomeView.swift */; };
 		D40000000000000000000002 /* WebSnapshotDataInspectorApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9E0A733130C139660064A966 /* WebSnapshotDataInspectorApp.swift */; };
+		E50000000000000000000001 /* WebSnapshotCrypto in Frameworks */ = {isa = PBXBuildFile; productRef = E50000000000000000000002 /* WebSnapshotCrypto */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -100,6 +101,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				E50000000000000000000001 /* WebSnapshotCrypto in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -212,6 +214,7 @@
 			);
 			name = WebSnapshot;
 			packageProductDependencies = (
+				E50000000000000000000002 /* WebSnapshotCrypto */,
 			);
 			productName = WebSnapshot;
 			productReference = 9E3A516C2FB4497700602CC6 /* WebSnapshot.app */;
@@ -796,6 +799,14 @@
 			relativePath = "../websnapshot-crypto/WebSnapshotCrypto";
 		};
 /* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		E50000000000000000000002 /* WebSnapshotCrypto */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 9EDB2F5E30DA346D003C8CDB /* XCLocalSwiftPackageReference "../websnapshot-crypto/WebSnapshotCrypto" */;
+			productName = WebSnapshotCrypto;
+		};
+/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = 9E3A51642FB4497700602CC6 /* Project object */;
 }
