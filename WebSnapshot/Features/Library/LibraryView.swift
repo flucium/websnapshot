@@ -557,6 +557,7 @@ struct LibraryView:View {
                 }
             }
             .help("Export PDF…")
+            .disabled(pdfFile?.isEncrypted == true)
 
             Button("Edit Tags…", systemImage: "tag") {
                 if let pdfFile {
@@ -745,7 +746,17 @@ struct LibraryView:View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
 
-                if libraryViewState.downloadingPDFs.contains(pdfFile.persistentModelID) {
+                if librarySyncService.convertingPDFID == pdfFile.persistentModelID {
+                   
+                    HStack {
+                        ProgressView().controlSize(.small)
+
+                        Text(pdfFile.isEncrypted ? "Decrypting PDF…" : "Encrypting PDF…")
+                    }
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    
+                } else if libraryViewState.downloadingPDFs.contains(pdfFile.persistentModelID) {
                     Label("Downloading from iCloud…", systemImage: "icloud.and.arrow.down")
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -814,6 +825,7 @@ struct LibraryView:View {
         Button(row.versionCount > 1 ? "Delete All Versions" : "Delete PDF", systemImage: "trash", role: .destructive) {
             LibraryViewService.requestDeletion(libraryViewState, modelContext, row.pdfFile, librarySyncService)
         }
+        .disabled(librarySyncService.convertingPDFID != nil)
     }
 
     @ViewBuilder
@@ -833,7 +845,20 @@ struct LibraryView:View {
 
             openWindow(id: PDFPreviewView.windowID)
         }
-        .disabled(requestPDFPreview == nil)
+        .disabled(requestPDFPreview == nil || pdfFile.isEncrypted)
+        
+        // ===
+        // storage settings
+        //  encrypt...
+        if let settings = storageSettings.first, settings.encryptionEnabled, settings.storage == .fixed, !settings.syncEnabled, pdfFile.syncRelativePath == nil, !LibraryService.isCloudStoragePath(libraryViewState.fileURL(pdfFile)) {
+            
+            Button(pdfFile.isEncrypted ? "Decrypt PDF…" : "Encrypt PDF…", systemImage: pdfFile.isEncrypted ? "lock.open" : "lock") {
+                LibraryViewService.convertPDF(libraryViewState, modelContext, pdfFile, librarySyncService)
+            }
+            .disabled(librarySyncService.convertingPDFID != nil || librarySyncService.isImportingPDFs ||
+                      librarySyncService.librarySyncState.isSwitching || libraryViewState.fileAvailability(pdfFile) != .available)
+            
+        }
         
         Divider()
 
@@ -844,6 +869,7 @@ struct LibraryView:View {
         Button("Export PDF…", systemImage: "tray.and.arrow.up") {
             LibraryViewService.exportPDF(libraryViewState, pdfFile, modelContext, librarySyncService)
         }
+        .disabled(pdfFile.isEncrypted)
 
         Button("Copy File Path", systemImage: "doc.on.doc") {
             LibraryViewService.copyFilePath(libraryViewState, pdfFile)
@@ -1058,15 +1084,29 @@ private struct PDFThumbnailView: View {
 
     var body: some View {
         ZStack {
-            if isAvailable, let thumbnail {
+                
+            // PDFThumbnailView
+            // isEncrypted
+            if pdfFile.isEncrypted {
+                
+                Image(systemName: "lock.doc")
+                    .font(.title)
+                    .foregroundStyle(.secondary)
+                
+            } else if isAvailable, let thumbnail {
+                
                 Image(decorative: thumbnail, scale: 2)
                     .resizable()
                     .scaledToFit()
+                
             } else {
+                
                 Image(systemName: "doc.richtext")
                     .font(.title)
                     .foregroundStyle(.secondary)
+                
             }
+            
         }
         .frame(width: 56, height: 70)
         .background(Color(nsColor: .textBackgroundColor))
@@ -1076,8 +1116,8 @@ private struct PDFThumbnailView: View {
                 .stroke(.quaternary)
         }
         .accessibilityHidden(true)
-        .task(id: isAvailable ? pdfFile.contentFingerprint ?? "" : nil) {
-            guard isAvailable else {
+        .task(id: isAvailable && !pdfFile.isEncrypted ? pdfFile.contentFingerprint ?? "" : nil) {
+            guard isAvailable, !pdfFile.isEncrypted else {
                 thumbnail = nil
                 return
             }
