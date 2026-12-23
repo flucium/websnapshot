@@ -6,6 +6,8 @@ final class PDFFile {
         
     var libraryID: UUID? = nil
 
+    var encryptedContentID: UUID? = nil
+
     var url: URL
 
     var sourceURL: URL? = nil
@@ -47,6 +49,11 @@ final class PDFFile {
 }
 
 extension PDFFile {
+
+    var isEncrypted: Bool {
+        encryptedContentID != nil || url.pathExtension.lowercased() == "wspdf"
+    }
+    
     var availability: FileIO.Availability {
         
         if syncRelativePath != nil {
