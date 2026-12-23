@@ -16,6 +16,8 @@ final class SettingsViewService {
             }
             
             if enabled {
+                try librarySyncService.requireStorageChange(context)
+
                 if saved?.syncDriveBookmarkData != nil {
                 
                     try await librarySyncService.setEnabled(true, context)
