@@ -47,7 +47,7 @@ crypto_dir=${2:A}
 project="$app_dir/WebSnapshot.xcodeproj/project.pbxproj"
 manifest="$crypto_dir/WebSnapshotCrypto/Package.swift"
 
-[[ -f $app_dir/build.sh && -r $app_dir/build.sh ]] || fail "Cannot read $app_dir/build.sh"
+[[ -f ./build.sh && -r ./build.sh ]] || fail "Cannot read $./build.sh"
 [[ -f $project && -r $project ]] || fail "Cannot read $project"
 [[ -f $manifest && -r $manifest ]] || fail "Cannot read $manifest"
 
@@ -73,4 +73,4 @@ fi
     fail "Cannot use $crypto_dir because $expected_dir already exists and points elsewhere."
 
 print -r -- "Building $mode ($app_versions)"
-exec /bin/zsh -f "$app_dir/build.sh" "$mode"
+exec /bin/zsh -f "./build.sh" "$mode"
