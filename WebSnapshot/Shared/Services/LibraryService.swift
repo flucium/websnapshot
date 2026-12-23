@@ -1,6 +1,7 @@
 import Foundation
 import PDFKit
 import SwiftData
+import WebSnapshotCrypto
 
 @MainActor
 enum LibraryService {
@@ -11,6 +12,56 @@ enum LibraryService {
         case synced
     }
 
+    static func saveSnapshot(_ data: Data, _ fileName: String, _ context: ModelContext, _ storageSettings: [StorageSettings], _ librarySyncService: LibrarySyncService, sourceURL: URL?, chooseDestination: @escaping (String) -> URL?) async throws -> URL? {
+        
+        try librarySyncService.requireReady()
+
+        if let settings = try LibrarySyncSettings.settings(context), settings.encryptionEnabled {
+            do {
+                
+                return try await saveEncryptedPDF(data, fileName, context, settings, librarySyncService, sourceURL)
+            } catch is CancellationError {
+                return nil
+            }
+        }
+
+        return try savePDF(data, fileName, context, storageSettings, librarySyncService, sourceURL: sourceURL, chooseDestination: chooseDestination)
+    }
+
+    private static func saveEncryptedPDF(_ data: Data, _ fileName: String, _ context: ModelContext, _ settings: StorageSettings, _ librarySyncService: LibrarySyncService, _ sourceURL: URL?) async throws -> URL {
+        
+        let id = UUID()
+        
+        let accessID = librarySyncService.crypto.accessID
+
+        let encrypted = try await librarySyncService.crypto.encrypt(data, id, settings, librarySyncService) {
+            retry in
+
+            try PDFPasswordPrompt.save.request(fileName, retry: retry)
+        }
+
+        try Task.checkCancellation()
+        
+        try librarySyncService.requireReady()
+
+        guard librarySyncService.crypto.accessID == accessID, settings.encryptionEnabled else {
+            throw CryptoConfigurationFileError.changed
+        }
+
+        let name = PDFCryptor.encryptedFileName(for: id)
+
+        return try PDFFileStore.save(encrypted.data, name, in: encrypted.directory) {
+            url in
+
+            try update(context, "The encrypted PDF could not be added to the library.") {
+                
+                try PDFFileService.register(context, url, sourceURL, fileName, allowsReplacingExisting: false, fileID: id, contentID: encrypted.contentID)
+
+                return true
+            }
+        }
+    }
+
     static func savePDF(_ data: Data, _ fileName: String, _ context: ModelContext, _ storageSettings: [StorageSettings], _ librarySyncService:LibrarySyncService, sourceURL: URL? = nil, chooseDestination: ((String) -> URL?)? = nil) throws -> URL? {
         
         try librarySyncService.requireReady()
@@ -18,6 +69,10 @@ enum LibraryService {
         let displayFileName = sourceURL == nil ? nil : fileName
         
         let setting = try LibrarySyncSettings.settings(context)
+
+        guard setting?.encryptionEnabled != true else {
+            throw AppError.error("This folder requires encrypted PDF saving.")
+        }
         
         if let setting, setting.syncEnabled {
             let root = try LibrarySyncSettings.folderURL(setting)
@@ -109,6 +164,10 @@ enum LibraryService {
 
         let settings = try LibrarySyncSettings.settings(context)
 
+        guard settings?.encryptionEnabled != true else {
+            throw AppError.error("Use the encrypted PDF import in Library.")
+        }
+
         switch try importDestination(source, directory, settings, librarySyncService) {
             
         case .original:
@@ -167,6 +226,20 @@ enum LibraryService {
         }
 
         let destination = try importDestination(source, targetDirectory, settings, librarySyncService)
+
+        if let settings, settings.encryptionEnabled {
+
+            let data = try await Task.detached(priority: .userInitiated) {
+
+                try validatePDFImport(source)
+
+                return try readPDFForSync(source)
+            }.value
+
+            try Task.checkCancellation()
+
+            return try await saveEncryptedPDF(data, source.lastPathComponent, context, settings, librarySyncService, nil)
+        }
 
         let id = UUID()
 
@@ -346,7 +419,7 @@ enum LibraryService {
             let storage = try context.fetch(FetchDescriptor<StorageSettings>())
 
             let localFiles = try pdfFiles.compactMap {
-                try localPDFForReset($0)
+                try localPDF($0)
             }
 
             try StorageSettingsService.requireFixedOwnership(for: localFiles.map(\.url), storage.first, librarySyncService)
@@ -587,7 +660,8 @@ enum LibraryService {
         return sourceDirectory == destinationDirectory ? .original : .local
     }
     
-    private static func localPDFForReset(_ pdfFile: PDFFile) throws -> (url: URL, path: String)? {
+    // Local PDF
+    static func localPDF(_ pdfFile: PDFFile) throws -> (url: URL, path: String)? {
      
         guard pdfFile.syncRelativePath == nil else {
             return nil
@@ -663,7 +737,7 @@ enum LibraryService {
         return (url, resolved.path)
     }
 
-    private static func isCloudStoragePath(_ url: URL) -> Bool {
+    nonisolated static func isCloudStoragePath(_ url: URL) -> Bool {
         
         let components = url.standardizedFileURL.pathComponents.map {
             $0.lowercased()
