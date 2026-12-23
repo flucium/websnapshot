@@ -22,7 +22,7 @@ enum WebCaptureService {
 
         let sourceURL = page.url
         
-        return try LibraryService.savePDF(document.data, URL.pdfFileName(page.title, sourceURL), context, settings, librarySyncService, sourceURL: sourceURL, chooseDestination: {
+        return try await LibraryService.saveSnapshot(document.data, URL.pdfFileName(page.title, sourceURL), context, settings, librarySyncService, sourceURL: sourceURL, chooseDestination: {
             name in
             
             let destination = chooseDestination(name)
