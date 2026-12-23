@@ -49,6 +49,10 @@ enum PDFFileStore {
                 return destination
             }
             
+            guard destination.pathExtension.lowercased() == "pdf" else {
+                throw CocoaError(.fileWriteFileExists)
+            }
+
             destination = directory.appendingPathComponent(URL.pdfFileName(fileName, nil, " \(suffix)"))
             
             suffix += 1
@@ -167,7 +171,7 @@ enum PDFFileStore {
     }
 
 
-    private static func publish(_ staging: URL, to destination: URL) throws -> Bool {
+    nonisolated static func publish(_ staging: URL, to destination: URL) throws -> Bool {
         try staging.withUnsafeFileSystemRepresentation {
             source in
             
