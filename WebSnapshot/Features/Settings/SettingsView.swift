@@ -57,6 +57,10 @@ struct SettingsView: View {
 
                     storageView()
 
+                    SettingsSection("lock.shield") {
+                        SettingsEncryptionView(crypto: librarySyncService.crypto, settings: storageSettings.first)
+                    }
+
                     deletionSettingsView()
                     
                     refreshCacheView()
@@ -287,6 +291,7 @@ struct SettingsView: View {
             .labelsHidden()
             .pickerStyle(.segmented)
             .frame(maxWidth: 360)
+            .disabled(storageSettings.first?.encryptionEnabled == true)
             
             if librarySyncState.isSwitching {
                 HStack {
@@ -364,7 +369,7 @@ struct SettingsView: View {
             .labelsHidden()
             .pickerStyle(.segmented)
             .frame(maxWidth: 360)
-            .disabled(savedSync)
+            .disabled(savedSync || storageSettings.first?.encryptionEnabled == true)
 
             if settingsViewState.selectedStorage == .fixed {
                 HStack(spacing: 12) {
@@ -381,7 +386,7 @@ struct SettingsView: View {
                     Button(fixedStoragePath == nil ? "Choose Folder…" : "Change…" ) {
                         SettingsViewService.chooseFixedStorage( settingsViewState, modelContext, fixedStoragePath, librarySyncService )
                     }
-                    .disabled(savedSync)
+                    .disabled(savedSync || storageSettings.first?.encryptionEnabled == true)
 
                 }
                 .frame(maxWidth: 480)
