@@ -96,7 +96,8 @@ final class FetchViewService {
 
                 let storageSettings = try modelContext.fetch(FetchDescriptor<StorageSettings>())
 
-                guard let savedURL = try LibraryService.savePDF(document.data, URL.pdfFileName(page.title, sourceURL), modelContext, storageSettings, librarySyncService, sourceURL: sourceURL, chooseDestination: {
+                // saved url
+                guard let savedURL = try await LibraryService.saveSnapshot(document.data, URL.pdfFileName(page.title, sourceURL), modelContext, storageSettings, librarySyncService, sourceURL: sourceURL, chooseDestination: {
                     
                     name in
                     
