@@ -191,7 +191,7 @@ final class LibraryContentService: ObservableObject {
                 return
             }
 
-            guard pdfFile.modelContext != nil, !pdfFile.isDeleted else {
+            guard pdfFile.modelContext != nil, !pdfFile.isDeleted, !pdfFile.isEncrypted else {
                 continue
             }
 
@@ -291,7 +291,8 @@ final class LibraryContentService: ObservableObject {
 
                 let pdfFile = request.pdfFile
 
-                guard pdfFile.modelContext != nil, !pdfFile.isDeleted, try PDFContentService.fingerprint(pdfFile.resolveURL()) == request.fingerprint else {
+                guard pdfFile.modelContext != nil, !pdfFile.isDeleted, !pdfFile.isEncrypted,
+                      try pdfFile.resolveURL() == request.url, try PDFContentService.fingerprint(request.url) == request.fingerprint else {
 
                     continue
 
