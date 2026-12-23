@@ -87,6 +87,8 @@ final class LibraryViewService {
                     let url = try await LibraryService.importPDFInBackground(sourceURL, directory, modelContext, librarySyncService)
 
                     importedURLs.append(url)
+                } catch is CancellationError {
+                    return
                 } catch {
                     recordImportFailure(error, sourceURL, "Import PDF", &failures)
                 }
@@ -97,7 +99,88 @@ final class LibraryViewService {
     }
 
     
+    static func convertPDF(_ libraryViewState: LibraryViewState, _ modelContext: ModelContext, _ pdfFile: PDFFile, _ librarySyncService: LibrarySyncService) {
+        let decrypting = pdfFile.isEncrypted
+
+        Task {
+            @MainActor in
+
+            do {
+                guard let settings = try LibrarySyncSettings.settings(modelContext), !pdfFile.isDeleted,
+                      pdfFile.modelContext === modelContext, pdfFile.isEncrypted == decrypting else {
+                    return
+                }
+
+                let conversion = try PDFConversionService(pdfFile, settings, librarySyncService)
+
+                guard confirmConversion(conversion) else {
+                    return
+                }
+
+                try librarySyncService.requireNoPDFImport()
+
+                librarySyncService.convertingPDFID = pdfFile.persistentModelID
+
+                defer {
+                    librarySyncService.convertingPDFID = nil
+
+                    if !pdfFile.isDeleted, pdfFile.modelContext != nil {
+                        libraryViewState.updateFileLocation(fileLocation(pdfFile))
+                    }
+                }
+
+                let prompt: PDFPasswordPrompt = decrypting ? .decrypt : .encrypt
+
+                try await conversion.convert(pdfFile, modelContext, settings, librarySyncService) {
+                    retry in
+
+                    try prompt.request(conversion.fileName, retry: retry)
+                }
+
+                libraryViewState.appError = nil
+                
+            } catch is CancellationError {
+                return
+            } catch {
+                handle(error, "PDF Conversion Needs Attention", "Convert library PDF", libraryViewState)
+            }
+        }
+    }
+
+    private static func confirmConversion(_ conversion: PDFConversionService) -> Bool {
+        let alert = NSAlert()
+
+        alert.alertStyle = .warning
+        
+        alert.messageText = conversion.decrypting ? "Decrypt This PDF?" : "Encrypt This PDF?"
+
+        let effect = conversion.decrypting
+            ? "The new PDF will be readable without the folder password."
+            : "The unencrypted original will remain readable in Trash."
+
+        alert.informativeText = """
+        Only this version will change. WebSnapshot will verify the new file and update the Library before moving the original to Trash.
+
+        Original file to move to Trash:
+        \(conversion.source.path)
+
+        New file:
+        \(conversion.destination.path)
+
+        \(effect) Recovery from Trash is not guaranteed.
+        """
+
+        alert.addButton(withTitle: conversion.decrypting ? "Decrypt PDF" : "Encrypt PDF").keyEquivalent = ""
+        alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
+
+        return alert.runModal() == .alertFirstButtonReturn
+    }
+
     static func exportPDF(_ libraryViewState: LibraryViewState, _ pdfFile: PDFFile, _ modelContext: ModelContext, _ librarySyncService: LibrarySyncService) {
+        guard !pdfFile.isEncrypted else {
+            libraryViewState.appError = .error("Export is unavailable for encrypted PDFs.")
+            return
+        }
 
         let sourceURL = pdfFile.resolvedURL
 
@@ -417,6 +500,59 @@ final class LibraryViewService {
     static func openPDF(_ libraryViewState: LibraryViewState, _ modelContext: ModelContext, _ pdfFile: PDFFile, _ librarySyncService: LibrarySyncService) {
 
         let request = libraryViewState.beginOpeningPDF()
+        
+        // isEncrypted
+        if pdfFile.isEncrypted {
+            libraryViewState.openPDFTask = Task {
+                @MainActor in
+
+                defer {
+                    libraryViewState.finishOpeningPDF(request)
+                }
+
+                do {
+                    
+                    guard let settings = try LibrarySyncSettings.settings(modelContext) else {
+                        throw CryptoConfigurationFileError.missing
+                    }
+
+                    let accessID = librarySyncService.crypto.accessID
+                    
+                    let fileName = pdfFile.displayFileName ?? pdfFile.url.lastPathComponent
+
+                    let result = try await librarySyncService.crypto.decrypt(pdfFile, settings, librarySyncService) {
+                        retry in
+
+                        try PDFPasswordPrompt.open.request(fileName, retry: retry)
+                    }
+
+                    guard libraryViewState.isCurrentOpenRequest(request), !Task.isCancelled,
+                          librarySyncService.crypto.accessID == accessID, !librarySyncService.crypto.isBusy else {
+                        return
+                    }
+
+                    libraryViewState.completeOpeningPDF(pdfFile, for: request)
+                    
+                    libraryViewState.displayPDF(result.data, result.url, result.fingerprint)
+                    
+                } catch is CancellationError {
+                    
+                    return
+                    
+                } catch {
+                    
+                    guard libraryViewState.isCurrentOpenRequest(request), !Task.isCancelled else {
+                        return
+                    }
+
+                    libraryViewState.errorTitle = "Encrypted PDF Could Not Be Opened"
+                    
+                    libraryViewState.appError = error as? AppError ?? .error(error.localizedDescription)
+                }
+            }
+
+            return
+        }
 
         if pdfFile.syncRelativePath != nil {
 
@@ -522,6 +658,12 @@ final class LibraryViewService {
 
             guard libraryViewState.displayedPDFURL != url || libraryViewState.displayedPDFFingerprint != fingerprint else {
                 return
+            }
+
+            if pdfFile.isEncrypted {
+                libraryViewState.selectedPDFFile = nil
+                
+                throw AppError.error("This encrypted PDF changed. Open it again to verify its contents.")
             }
 
             let data = try Data(contentsOf: url)
