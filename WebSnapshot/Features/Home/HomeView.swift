@@ -1,6 +1,7 @@
 import SwiftUI
 import SwiftData
 import AppKit
+import Combine
 
 
 struct HomeView: View {
@@ -111,6 +112,14 @@ struct HomeView: View {
             updateApplicationAppearance(appearance)
         }
         .disabled(librarySyncState.isSwitching)
+        .onReceive(librarySyncService.crypto.$sessionID.dropFirst()) {
+            sessionID in
+
+            if sessionID == nil, libraryViewState.selectedPDFFile?.isEncrypted == true {
+                libraryViewState.selectedPDFFile = nil
+            }
+            
+        }
         .onChange(of: homeViewState.navigationDestination) {
             previous, _ in
 
