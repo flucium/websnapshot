@@ -2,6 +2,8 @@ import SwiftUI
 import SwiftData
 
 struct SettingsEncryptionView: View {
+    @Environment(\.modelContext) private var modelContext
+
     @EnvironmentObject private var librarySyncService: LibrarySyncService
 
     @ObservedObject var crypto: LibraryCryptoService
@@ -9,6 +11,12 @@ struct SettingsEncryptionView: View {
     @State private var fileState: CryptoConfigurationFileState?
 
     @State private var action: LibraryCryptoService.Action?
+
+    @State private var biometricAction: LibraryCryptoService.Action?
+
+    @State private var confirmRemoval = false
+
+    @State private var biometricFailure: String?
     
     @State private var failure: String?
 
@@ -24,6 +32,10 @@ struct SettingsEncryptionView: View {
 
     private var enabled: Bool {
         settings?.encryptionEnabled == true
+    }
+
+    private var busy: Bool {
+        crypto.isBusy || librarySyncService.isImportingPDFs || librarySyncService.convertingPDFID != nil || biometricAction != nil
     }
 
     var body: some View {
@@ -53,10 +65,22 @@ struct SettingsEncryptionView: View {
         .labelsHidden()
         .pickerStyle(.segmented)
         .frame(maxWidth: 360)
-        .disabled(folder == nil || fileState == nil || crypto.isBusy || librarySyncService.isImportingPDFs)
+        .disabled(folder == nil || fileState == nil || busy)
         .task(id: folder) {
             action = nil
+            
+            biometricAction = nil
+            
+            confirmRemoval = false
+            
             await refresh()
+        }
+        .task(id: biometricAction) {
+            guard let biometricAction, let fileState else {
+                return
+            }
+
+            await perform(biometricAction, fileState)
         }
         .sheet(item: $action, onDismiss: {
             Task {
@@ -96,21 +120,38 @@ struct SettingsEncryptionView: View {
                         Button("Lock") {
                             crypto.lock()
                         }
+                    } else if crypto.biometricState.canUnlock {
+                      
+                        Button("Unlock with Touch ID") {
+                            biometricAction = .unlockWithTouchID
+                        }
+
+                        Button("Use Password…") {
+                            action = .unlock
+                        }
+                        
                     } else {
+                       
                         Button("Unlock…") {
                             action = .unlock
                         }
+                        
                     }
 
                     Button("Change Password…") {
                         action = .changePassword
                     }
                 }
-                .disabled(crypto.isBusy || librarySyncService.isImportingPDFs)
+                .disabled(busy)
 
-                Text("Keep a backup of Crypto/CryptoConfiguration.json. You need this file and your password to open encrypted PDFs.")
+                Text("Keep a backup of Crypto/CryptoConfiguration.json and your password to recover encrypted PDFs.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
+
+                Divider()
+
+                touchIDSettings
+                    .disabled(busy)
             }
 
             Text("Names, URLs and tags remain visible. Content search, preview and export are unavailable for encrypted PDFs. Sync and folder changes are unavailable while encrypted PDFs remain in the library.")
@@ -123,18 +164,127 @@ struct SettingsEncryptionView: View {
 
     }
 
+    private var touchIDSettings: some View {
+        
+        let state = crypto.biometricState
+
+        return VStack(alignment: .leading, spacing: 8) {
+            
+            HStack {
+                
+                if state.registration == .requiresRegistration || state.registration == .invalid {
+                    Label("Touch ID", systemImage: "touchid")
+
+                    Button("Set Up Again…") {
+                        action = .registerTouchID
+                    }
+                    .disabled(state.availability != .available)
+
+                    Button("Remove…") {
+                        confirmRemoval = true
+                    }
+                    
+                } else {
+                    
+                    Toggle("Use Touch ID", isOn: Binding {
+                        state.registration == .enabled
+                    } set: {
+                        value in
+                        
+                        if value {
+                            action = .registerTouchID
+                        } else {
+                            confirmRemoval = true
+                        }
+                    })
+                    .toggleStyle(.switch)
+                    .disabled(state.registration != .enabled && state.availability != .available)
+                    
+                }
+
+                if state.availability != .available {
+                    
+                    Button("Retry") {
+                        Task {
+                            await refresh()
+                        }
+                    }
+                    
+                }
+
+                if biometricAction != nil {
+                    ProgressView().controlSize(.small)
+                }
+            }
+
+            Text(state.message)
+                .font(.callout)
+                .foregroundStyle(.secondary)
+
+            if let biometricFailure {
+                Text(biometricFailure)
+                    .font(.callout)
+                    .foregroundStyle(.red)
+            }
+        }
+        .alert("Turn Off Touch ID for This Folder?", isPresented: $confirmRemoval) {
+            
+            Button("Turn Off Touch ID", role: .destructive) {
+                biometricAction = .removeTouchID
+            }
+
+            Button("Cancel", role: .cancel) {}
+            
+        } message: {
+            Text("The folder will lock and its Touch ID registration on this Mac will move to Trash. Use your encryption password to unlock it again.")
+        }
+    }
+
+    private func perform(_ operation: LibraryCryptoService.Action, _ expected: CryptoConfigurationFileState) async {
+        biometricFailure = nil
+
+        defer {
+            
+            if biometricAction == operation {
+                biometricAction = nil
+            }
+            
+        }
+
+        do {
+            
+            try await crypto.apply(operation, expected, currentPassword: "", newPassword: "", modelContext, librarySyncService)
+            
+        } catch is CancellationError {
+            
+            return
+        } catch {
+            biometricFailure = error.localizedDescription
+        }
+    }
+
     private func refresh() async {
+        
         fileState = nil
+        
         failure = nil
+        
+        biometricFailure = nil
 
         guard folder != nil, let settings else {
             return
         }
 
         do {
+            
             let result = try await crypto.inspect(settings, librarySyncService)
 
             if !Task.isCancelled {
+            
+                if case .available(let configuration) = result {
+                    crypto.refreshBiometrics(configuration)
+                }
+
                 fileState = result
             }
         } catch {
@@ -162,17 +312,31 @@ private struct SettingsEncryptionPasswordView: View {
 
     @State private var confirmation = ""
 
+    @State private var submitting = false
+
     let action: LibraryCryptoService.Action
 
     let fileState: CryptoConfigurationFileState
     
     private var title: String {
         switch action {
+        
         case .create: "Set Encryption Password"
+        
         case .enable: "Turn On PDF Encryption"
+        
         case .disable: "Turn Off PDF Encryption"
+        
         case .unlock: "Unlock Encrypted PDFs"
+        
+        case .unlockWithTouchID: "Unlock with Touch ID"
+        
+        case .registerTouchID: "Set Up Touch ID"
+        
+        case .removeTouchID: "Turn Off Touch ID"
+        
         case .changePassword: "Change Password"
+        
         }
     }
 
@@ -195,10 +359,23 @@ private struct SettingsEncryptionPasswordView: View {
 
             if action == .create {
                 Text("Choose a password you can remember. WebSnapshot cannot recover a forgotten password.")
+                
             } else if action == .disable {
                 Text("New PDFs will be saved without encryption. Existing encrypted PDFs will stay encrypted and the folder will lock.")
+                
             } else if action == .changePassword {
                 Text("After changing your password, update your backup of CryptoConfiguration.json.")
+
+                if crypto.biometricState.registration == .enabled {
+                    Text("Set up Touch ID again after changing your password.")
+                }
+            } else if action == .registerTouchID {
+                Text("Enter the encryption password for this folder, then verify your fingerprint. Touch ID will unlock encrypted PDFs on this Mac.")
+
+                if crypto.biometricState.registration != .disabled {
+                    Text("The previous Touch ID registration for this folder will move to Trash.")
+                }
+                
             }
 
             if action != .create {
@@ -234,7 +411,7 @@ private struct SettingsEncryptionPasswordView: View {
                 .keyboardShortcut(.cancelAction)
 
                 Button(title) {
-                    submit()
+                    submitting = true
                 }
                 .keyboardShortcut(.defaultAction)
                 .disabled(!canSubmit)
@@ -242,30 +419,45 @@ private struct SettingsEncryptionPasswordView: View {
         }
         .padding(24)
         .frame(width: 440)
-        .disabled(crypto.isBusy)
-        .interactiveDismissDisabled(crypto.isBusy)
+        .disabled(crypto.isBusy || submitting)
+        .interactiveDismissDisabled(crypto.isBusy || submitting)
+        .task(id: submitting) {
+            
+            if submitting {
+                await submit()
+            }
+            
+        }
         .onDisappear {
             clearPasswords()
         }
     }
 
-    private func submit() {
+    private func submit() async {
+        
+        defer {
+            submitting = false
+        }
+
         guard canSubmit, !crypto.isBusy else {
             return
         }
 
         failure = nil
 
-        Task {
-            do {
-                try await crypto.apply(action, fileState, currentPassword: currentPassword, newPassword: newPassword, modelContext, librarySyncService)
+        do {
+            try await crypto.apply(action, fileState, currentPassword: currentPassword, newPassword: newPassword, modelContext, librarySyncService)
 
-                clearPasswords()
-                dismiss()
-            } catch {
-                currentPassword = ""
-                failure = error.localizedDescription
-            }
+            clearPasswords()
+            
+            dismiss()
+        } catch is CancellationError {
+            clearPasswords()
+            
+            dismiss()
+        } catch {
+            currentPassword = ""
+            failure = error.localizedDescription
         }
     }
 
