@@ -59,7 +59,7 @@ final class LibraryViewService {
                 Self.pdfsToImport(selectedURLs)
             }.value
 
-            var failures = importReadFailures(readFailures)
+            let failures = importReadFailures(readFailures)
 
             guard !sourceURLs.isEmpty else {
                 showImportSummary(libraryViewState, 0, 0, failures)
@@ -80,26 +80,44 @@ final class LibraryViewService {
                 return
             }
 
-            var importedURLs: [URL] = []
+            await importSelectedPDFs(libraryViewState, modelContext, sourceURLs, directory, librarySyncService, failures: failures)
+        }
+    }
 
-            for sourceURL in sourceURLs {
-                do {
-                    let url = try await LibraryService.importPDFInBackground(sourceURL, directory, modelContext, librarySyncService)
+    static func importSelectedPDFs(_ libraryViewState: LibraryViewState, _ modelContext: ModelContext, _ sourceURLs: [URL], _ directory: URL, _ librarySyncService: LibrarySyncService, failures: [String] = []) async {
+        
+        let accessID = librarySyncService.crypto.accessID
 
-                    importedURLs.append(url)
-                } catch is CancellationError {
-                    return
-                } catch {
-                    recordImportFailure(error, sourceURL, "Import PDF", &failures)
-                }
+        var failures = failures
+        
+        var importedURLs: [URL] = []
+
+        for sourceURL in sourceURLs {
+        
+            guard !Task.isCancelled, librarySyncService.crypto.accessID == accessID else {
+                return
             }
 
-            showImportSummary(libraryViewState, importedURLs.count, sourceURLs.count, failures, importedURLs.last)
+            do {
+                let url = try await LibraryService.importPDFInBackground(sourceURL, directory, modelContext, librarySyncService, importAccessID: accessID)
+
+                importedURLs.append(url)
+                
+            } catch is CancellationError {
+                
+                return
+            } catch {
+                
+                recordImportFailure(error, sourceURL, "Import PDF", &failures)
+            }
         }
+
+        showImportSummary(libraryViewState, importedURLs.count, sourceURLs.count, failures, importedURLs.last)
     }
 
     
     static func convertPDF(_ libraryViewState: LibraryViewState, _ modelContext: ModelContext, _ pdfFile: PDFFile, _ librarySyncService: LibrarySyncService) {
+        
         let decrypting = pdfFile.isEncrypted
 
         Task {
@@ -171,14 +189,17 @@ final class LibraryViewService {
         """
 
         alert.addButton(withTitle: conversion.decrypting ? "Decrypt PDF" : "Encrypt PDF").keyEquivalent = ""
+        
         alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
 
         return alert.runModal() == .alertFirstButtonReturn
     }
 
     static func exportPDF(_ libraryViewState: LibraryViewState, _ pdfFile: PDFFile, _ modelContext: ModelContext, _ librarySyncService: LibrarySyncService) {
+        
         guard !pdfFile.isEncrypted else {
             libraryViewState.appError = .error("Export is unavailable for encrypted PDFs.")
+        
             return
         }
 
@@ -687,6 +708,7 @@ final class LibraryViewService {
 
 
     private static func importDirectory(_ modelContext: ModelContext, _ librarySyncService: LibrarySyncService) throws -> URL? {
+        
         let settings = try modelContext.fetch(FetchDescriptor<StorageSettings>())
 
         switch StorageSettingsService.storage(settings) {
