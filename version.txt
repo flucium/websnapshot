@@ -1,2 +1,2 @@
 websnapshot: 2.2.0
-websnapshot-crypto: 0.0.1
+websnapshot-crypto: 0.0.2
