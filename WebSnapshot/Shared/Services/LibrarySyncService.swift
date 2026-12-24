@@ -25,10 +25,13 @@ final class LibrarySyncService: ObservableObject {
 
     let fixedStorageOwnership: FixedStorageOwnership
 
-    let crypto = LibraryCryptoService()
+    let crypto: LibraryCryptoService
     
-    init(fixedStorageOwnership: FixedStorageOwnership? = nil) {
+    init(fixedStorageOwnership: FixedStorageOwnership? = nil, crypto: LibraryCryptoService? = nil) {
+        
         self.fixedStorageOwnership = fixedStorageOwnership ?? .shared
+        
+        self.crypto = crypto ?? LibraryCryptoService()
     }
 
     static func settings(_ context: ModelContext) throws -> StorageSettings? {
@@ -100,6 +103,8 @@ final class LibrarySyncService: ObservableObject {
     }
 
     func endPDFImport() {
+        crypto.endPDFImport()
+        
         isImportingPDFs = false
     }
 
@@ -121,7 +126,7 @@ final class LibrarySyncService: ObservableObject {
 
         try reset()
 
-        crypto.lock()
+        crypto.storageDidChange()
 
         modeGeneration &+= 1
         
@@ -130,6 +135,12 @@ final class LibrarySyncService: ObservableObject {
         backgroundRefreshAfter = nil
         
         librarySyncState.lastError = nil
+
+        do {
+            try crypto.resetBiometrics()
+        } catch {
+            throw AppError.system("The library was reset, but some Touch ID registrations could not be moved to Trash.", error.localizedDescription, error)
+        }
     }
 
     
@@ -190,6 +201,8 @@ final class LibrarySyncService: ObservableObject {
             else {
                 try await LibrarySyncMigration.disable(context, localRoot, fixedStorageOwnership)
             }
+
+            crypto.storageDidChange()
             
         } catch {
             context.rollback()
@@ -465,6 +478,7 @@ enum LibrarySyncMigration {
         }
         
         let drive = try selectedDrive.map(SyncFileStore.cloudDrive) ?? LibrarySyncSettings.driveURL(setting)
+      
         let accessing = drive.startAccessingSecurityScopedResource()
         
         defer {
