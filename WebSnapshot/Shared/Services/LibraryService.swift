@@ -28,13 +28,13 @@ enum LibraryService {
         return try savePDF(data, fileName, context, storageSettings, librarySyncService, sourceURL: sourceURL, chooseDestination: chooseDestination)
     }
 
-    private static func saveEncryptedPDF(_ data: Data, _ fileName: String, _ context: ModelContext, _ settings: StorageSettings, _ librarySyncService: LibrarySyncService, _ sourceURL: URL?) async throws -> URL {
+    private static func saveEncryptedPDF(_ data: Data, _ fileName: String, _ context: ModelContext, _ settings: StorageSettings, _ librarySyncService: LibrarySyncService, _ sourceURL: URL?, importAccessID: UUID? = nil) async throws -> URL {
         
         let id = UUID()
         
         let accessID = librarySyncService.crypto.accessID
 
-        let encrypted = try await librarySyncService.crypto.encrypt(data, id, settings, librarySyncService) {
+        let encrypted = try await librarySyncService.crypto.encrypt(data, id, settings, librarySyncService, importAccessID: importAccessID) {
             retry in
 
             try PDFPasswordPrompt.save.request(fileName, retry: retry)
@@ -195,7 +195,7 @@ enum LibraryService {
         }
     }
 
-    static func importPDFInBackground(_ source: URL, _ directory: URL, _ context: ModelContext, _ librarySyncService: LibrarySyncService) async throws -> URL {
+    static func importPDFInBackground(_ source: URL, _ directory: URL, _ context: ModelContext, _ librarySyncService: LibrarySyncService, importAccessID: UUID? = nil) async throws -> URL {
 
         try Task.checkCancellation()
         
@@ -238,7 +238,7 @@ enum LibraryService {
 
             try Task.checkCancellation()
 
-            return try await saveEncryptedPDF(data, source.lastPathComponent, context, settings, librarySyncService, nil)
+            return try await saveEncryptedPDF(data, source.lastPathComponent, context, settings, librarySyncService, nil, importAccessID: importAccessID)
         }
 
         let id = UUID()
@@ -857,6 +857,7 @@ enum LibraryService {
              try retrySyncedFileDeletions(context, setting, root, removeFile)
          } catch {
              librarySyncService.reportError(error)
+             
              throw error
          }
      }
