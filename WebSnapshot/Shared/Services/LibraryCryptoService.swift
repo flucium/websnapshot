@@ -11,6 +11,9 @@ final class LibraryCryptoService: ObservableObject {
         case enable
         case disable
         case unlock
+        case unlockWithTouchID
+        case registerTouchID
+        case removeTouchID
         case changePassword
 
         var id: String {
@@ -22,27 +25,56 @@ final class LibraryCryptoService: ObservableObject {
 
     @Published private(set) var sessionID: UUID?
 
+    @Published private(set) var biometricState = BiometricConfigurationState()
+
     private(set) var accessID = UUID()
+
+    private let authentication: BiometricAuthenticationService
+
+    private let biometricFiles: BiometricConfigurationFileService
+
+    private var rejectedRegistration: BiometricConfiguration?
+
+    private var cancelAuthentication: (() -> Void)?
+
+    private var importSession: (session: CryptoSession, configuration: CryptoConfiguration, root: URL)?
 
     private var session: CryptoSession?
 
     private var configuration: CryptoConfiguration?
+
+    init(authentication: BiometricAuthenticationService = .live, biometricFiles: BiometricConfigurationFileService = .local) {
+        
+        self.authentication = authentication
+        
+        self.biometricFiles = biometricFiles
+    }
 
     var isUnlocked: Bool {
         sessionID != nil
     }
 
     func inspect(_ settings: StorageSettings, _ sync: LibrarySyncService) async throws -> CryptoConfigurationFileState {
+        let requestID = accessID
+
         let store = try fileService(settings, sync)
 
         let state = try await Task.detached(priority: .userInitiated) {
             try store.inspect()
+            
         }.value
 
+        try Task.checkCancellation()
+
+        guard accessID == requestID, try fileService(settings, sync).root == store.root else {
+            throw CryptoConfigurationFileError.changed
+        }
+
         switch state {
+            
         case .absent:
-            guard !settings.encryptionEnabled, settings.cryptoLibraryID == nil,
-                  settings.cryptoKeyID == nil, settings.cryptoConfigurationRevision == nil else {
+            guard !settings.encryptionEnabled, settings.cryptoLibraryID == nil, settings.cryptoKeyID == nil, settings.cryptoConfigurationRevision == nil else {
+                
                 throw CryptoConfigurationFileError.missing
             }
 
@@ -51,6 +83,58 @@ final class LibraryCryptoService: ObservableObject {
         }
 
         return state
+    }
+
+    @discardableResult
+    func refreshBiometrics(_ configuration: CryptoConfiguration) -> BiometricConfiguration? {
+        
+        var state = BiometricConfigurationState()
+        
+        state.availability = authentication.availability
+
+        defer {
+            if state != biometricState {
+                biometricState = state
+            }
+        }
+
+        do {
+            guard let biometric = try biometricFiles.load(configuration.cryptoLibraryID) else {
+                return nil
+            }
+
+            try BiometricConfigurationService.validate(biometric, for: configuration)
+
+            guard biometric != rejectedRegistration else {
+                state.registration = .requiresRegistration
+                
+                return nil
+            }
+
+            state.registration = .enabled
+            
+            return state.canUnlock ? biometric : nil
+            
+        } catch CryptoError.biometricConfigurationMismatch {
+            
+            state.registration = .requiresRegistration
+        } catch {
+            state.registration = .invalid
+        }
+
+        return nil
+    }
+
+    func storageDidChange() {
+        lock()
+        
+        rejectedRegistration = nil
+        
+        biometricState = BiometricConfigurationState()
+    }
+
+    func resetBiometrics() throws {
+        try biometricFiles.reset()
     }
 
     func apply(_ action: Action, _ expected: CryptoConfigurationFileState, currentPassword: String, newPassword: String, _ context: ModelContext, _ sync: LibrarySyncService) async throws {
@@ -64,6 +148,8 @@ final class LibraryCryptoService: ObservableObject {
         }
 
         let store = try fileService(settings, sync)
+        
+        let requestID = accessID
 
         isBusy = true
 
@@ -77,9 +163,10 @@ final class LibraryCryptoService: ObservableObject {
 
         let candidate: CryptoConfiguration
         
-        let password: String
+        let password: String?
 
         switch (action, expected) {
+            
         case (.create, .absent):
             
             guard try !Self.hasEncryptedPDFs(context) else {
@@ -95,7 +182,9 @@ final class LibraryCryptoService: ObservableObject {
         case (.changePassword, .available(let previous)):
             do {
                 candidate = try await Task.detached(priority: .userInitiated) {
+                    
                     try CryptoConfigurationService.changePassword(previous, currentPassword: currentPassword, newPassword: newPassword)
+                    
                 }.value
             } catch {
                 throw AppError.error("Check your current password and encryption settings.")
@@ -103,8 +192,65 @@ final class LibraryCryptoService: ObservableObject {
 
             password = newPassword
 
-        case (.enable, .available(let existing)), (.disable, .available(let existing)), (.unlock, .available(let existing)):
+        case (.registerTouchID, .available(let existing)):
+            let biometric: BiometricConfiguration
+
+            do {
+                biometric = try await authenticate {
+                    [authentication] in
+                
+                    try await authentication.create(existing, currentPassword, "Set up Touch ID for encrypted PDFs")
+                }
+                
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                throw BiometricAuthenticationService.failure(error)
+            }
+
+            try await verifyCurrent(existing, store, settings, sync, requestID)
+
+            do {
+                try biometricFiles.save(biometric, for: existing)
+            } catch {
+                throw AppError.error("The Touch ID registration could not be saved on this Mac.")
+            }
+
+            rejectedRegistration = nil
+            
+            refreshBiometrics(existing)
+            
+            return
+
+        case (.removeTouchID, .available(let existing)):
+            
+            try await verifyCurrent(existing, store, settings, sync, requestID)
+            
+            lock()
+
+            defer {
+                refreshBiometrics(existing)
+            }
+
+            do {
+                try biometricFiles.remove(existing.cryptoLibraryID)
+            } catch {
+                throw AppError.error("The Touch ID registration could not be moved to Trash. Check the registration in Application Support.")
+            }
+
+            rejectedRegistration = nil
+            return
+
+        case (.unlockWithTouchID, .available(let existing)):
+            
             candidate = existing
+            
+            password = nil
+
+        case (.enable, .available(let existing)), (.disable, .available(let existing)), (.unlock, .available(let existing)):
+            
+            candidate = existing
+            
             password = currentPassword
 
         default:
@@ -115,15 +261,30 @@ final class LibraryCryptoService: ObservableObject {
 
         try await next.configure(candidate)
 
-        do {
-            try await next.unlock(password: password)
-        } catch {
-            throw AppError.error("The folder could not be unlocked. Check your password and encryption settings.")
+        if let password {
+            
+            do {
+                try await next.unlock(password: password)
+            
+            } catch is CancellationError {
+                throw CancellationError()
+            
+            } catch {
+                throw AppError.error("The folder could not be unlocked. Check your password and encryption settings.")
+            }
+            
+        } else {
+            
+            guard try await unlockWithTouchID(next, candidate, reason: "Unlock the encrypted PDF folder") else {
+                throw AppError.error("Touch ID could not unlock this folder. Use your encryption password.")
+            }
         }
+
+        let nextID = await next.sessionID
 
         try Task.checkCancellation()
 
-        guard try fileService(settings, sync).root == store.root else {
+        guard requestID == accessID, nextID != nil, try fileService(settings, sync).root == store.root else {
             throw CryptoConfigurationFileError.changed
         }
 
@@ -146,6 +307,13 @@ final class LibraryCryptoService: ObservableObject {
             }
         }.value
 
+        guard requestID == accessID, try fileService(settings, sync).root == store.root else {
+            
+            await next.reset()
+            
+            throw CryptoConfigurationFileError.changed
+        }
+
         lock()
 
         settings.cryptoLibraryID = candidate.cryptoLibraryID
@@ -163,9 +331,11 @@ final class LibraryCryptoService: ObservableObject {
         }
 
         do {
+            
             if context.hasChanges {
                 try context.save()
             }
+            
         } catch {
             context.rollback()
             
@@ -174,31 +344,60 @@ final class LibraryCryptoService: ObservableObject {
             throw AppError.error("The encryption file was verified, but the app settings could not be saved. Reopen Settings and unlock with the latest password.")
         }
 
-        if action == .disable {
+        refreshBiometrics(candidate)
+
+        if action == .disable || Task.isCancelled {
             await next.reset()
+            
+            try Task.checkCancellation()
         } else {
             configuration = candidate
+            
             session = next
-            sessionID = await next.sessionID
+            
+            sessionID = nextID
         }
     }
 
     func lock() {
+        cancelAuthentication?()
+        
+        endPDFImport()
+
         let previous = session
 
         accessID = UUID()
+        
         sessionID = nil
+        
         session = nil
+        
         configuration = nil
 
-        Task {
-            await previous?.reset()
+        if let previous {
+            Task {
+                await previous.reset()
+            }
         }
     }
 
-    func encrypt(_ data: Data, _ fileID: UUID, _ settings: StorageSettings, _ sync: LibrarySyncService, verify: Bool = false, requestPassword: (Bool) throws -> String) async throws -> (data: Data, contentID: UUID, directory: URL) {
+    func endPDFImport() {
+        guard let active = importSession else {
+            return
+        }
+
+        importSession = nil
+
+        Task {
+            await active.session.reset()
+        }
+    }
+
+    func encrypt(_ data: Data, _ fileID: UUID, _ settings: StorageSettings, _ sync: LibrarySyncService, verify: Bool = false, importAccessID: UUID? = nil, requestPassword: (Bool) throws -> String) async throws -> (data: Data, contentID: UUID, directory: URL) {
        
-        let (encrypted, directory) = try await withPDFSession(settings, sync, requestPassword) {
+        let reason = importAccessID == nil ? "Encrypt this PDF" : "Encrypt the selected PDFs for import"
+
+        let (encrypted, directory) = try await withPDFSession(settings, sync, requestPassword, reason: reason, importAccessID: importAccessID) {
             active in
 
             let result = try await active.encryptWSPDF(data, fileID: fileID)
@@ -231,7 +430,7 @@ final class LibraryCryptoService: ObservableObject {
 
         let url = try pdfFile.resolveURL()
 
-        let (result, _) = try await withPDFSession(settings, sync, requestPassword) {
+        let (result, _) = try await withPDFSession(settings, sync, requestPassword, reason: "Decrypt this PDF") {
             active in
 
             let (data, fingerprint) = try await Task.detached(priority: .userInitiated) {
@@ -284,13 +483,145 @@ final class LibraryCryptoService: ObservableObject {
         return try !context.fetch(descriptor).isEmpty
     }
 
-    private func withPDFSession<Value>(_ settings: StorageSettings, _ sync: LibrarySyncService, _ requestPassword: (Bool) throws -> String, _ operation: (CryptoSession) async throws -> Value) async throws -> (Value, URL) {
+    private func authenticate<Value: Sendable>(_ operation: @escaping @MainActor () async throws -> Value) async throws -> Value {
+        try Task.checkCancellation()
+
+        guard cancelAuthentication == nil else {
+            throw CryptoError.sessionBusy
+        }
+
+        let requestID = accessID
+        
+        let wasBusy = isBusy
+        
+        isBusy = true
+
+        let task = Task {
+            try Task.checkCancellation()
+            
+            return try await operation()
+        }
+
+        cancelAuthentication = {
+            task.cancel()
+        }
+
+        defer {
+            cancelAuthentication = nil
+            isBusy = wasBusy
+        }
+
+        let result: Value
+
+        do {
+            result = try await withTaskCancellationHandler {
+                
+                try await task.value
+                
+            } onCancel: {
+                task.cancel()
+            }
+        } catch {
+          
+            guard requestID == accessID, !Task.isCancelled else {
+                throw CancellationError()
+            }
+
+            throw error
+        }
+
+        try Task.checkCancellation()
+
+        guard requestID == accessID else {
+            throw CancellationError()
+        }
+
+        return result
+    }
+
+    private func unlockWithTouchID(_ session: CryptoSession, _ configuration: CryptoConfiguration, reason: String) async throws -> Bool {
+        
+        guard let biometric = refreshBiometrics(configuration) else {
+            return false
+        }
+
+        do {
+            
+            try await authenticate { [authentication] in
+               
+                try await authentication.unlock(session, biometric, reason)
+            }
+            
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch let error as CryptoError {
+            
+            switch error {
+            
+            case .biometricKeyUnavailable, .invalidBiometricConfiguration, .biometricConfigurationMismatch:
+                rejectedRegistration = biometric
+            
+                biometricState.registration = .requiresRegistration
+            
+            case .biometryLockout:
+                biometricState.availability = .lockedOut
+            
+            case .biometryNotEnrolled:
+                biometricState.availability = .notEnrolled
+            
+            case .biometryUnavailable, .secureEnclaveUnavailable:
+                biometricState.availability = .unavailable
+            
+            case .biometricAuthenticationFailed:
+                break
+            
+            default:
+                throw error
+            
+            }
+
+            return false
+        }
+
+        guard try biometricFiles.load(configuration.cryptoLibraryID) == biometric else {
+            throw CryptoConfigurationFileError.changed
+        }
+
+        return true
+    }
+
+    private func verifyCurrent(_ expected: CryptoConfiguration, _ store: CryptoConfigurationFileService, _ settings: StorageSettings, _ sync: LibrarySyncService, _ requestID: UUID) async throws {
+        
+        try Task.checkCancellation()
+
+        let latest = try await Task.detached(priority: .userInitiated) {
+            try store.load()
+        }.value
+
+        try Task.checkCancellation()
+
+        guard requestID == accessID, latest == expected, try fileService(settings, sync).root == store.root else {
+            throw CryptoConfigurationFileError.changed
+        }
+
+        try validate(latest, settings)
+    }
+
+    private func withPDFSession<Value>(_ settings: StorageSettings, _ sync: LibrarySyncService, _ requestPassword: (Bool) throws -> String, reason: String, importAccessID: UUID? = nil, _ operation: (CryptoSession) async throws -> Value) async throws -> (Value, URL) {
         
         try sync.requireReady()
         
         try Task.checkCancellation()
 
         let requestID = accessID
+
+        if let importAccessID {
+            
+            guard sync.isImportingPDFs, requestID == importAccessID else {
+                throw CancellationError()
+            }
+            
+        }
         
         let store = try fileService(settings, sync)
         
@@ -319,56 +650,76 @@ final class LibraryCryptoService: ObservableObject {
         let value: Value
 
         if let session, isUnlocked {
-            
             value = try await operation(session)
-            
+        } else if importAccessID != nil, let active = importSession {
+           
+            guard active.configuration == current, active.root == store.root else {
+                throw CryptoConfigurationFileError.changed
+            }
+
+            value = try await operation(active.session)
         } else {
             let temporary = CryptoSession()
 
             do {
                 try await temporary.configure(current)
 
-                try await unlockForPDF(temporary, requestID, requestPassword)
+                try await unlockForPDF(temporary, current, requestID, requestPassword, reason: reason)
 
-                try Task.checkCancellation()
+                try await verifyCurrent(current, store, settings, sync, requestID)
 
-                guard requestID == accessID, !isBusy else {
+                guard !isBusy else {
                     throw CancellationError()
                 }
 
+                if importAccessID != nil {
+                    
+                    guard sync.isImportingPDFs else {
+                        throw CancellationError()
+                    }
+
+                    importSession = (temporary, current, store.root)
+                }
+                
                 value = try await operation(temporary)
+                
             } catch {
-                await temporary.reset()
+               
+                if importSession?.session !== temporary {
+                    await temporary.reset()
+                }
                 
                 throw error
             }
 
-            await temporary.reset()
-
-            let latest = try await Task.detached(priority: .userInitiated) {
-                try store.load()
-            }.value
-
-            guard latest == current else {
-                throw CryptoConfigurationFileError.changed
+            if importAccessID == nil {
+                await temporary.reset()
             }
         }
+
+        try await verifyCurrent(current, store, settings, sync, requestID)
 
         try Task.checkCancellation()
         
         try sync.requireReady()
 
-        guard requestID == accessID, try fileService(settings, sync).root == store.root else {
-            throw CryptoConfigurationFileError.changed
-        }
-
         return (value, store.root)
     }
 
-    private func unlockForPDF(_ temporary: CryptoSession, _ requestID: UUID, _ requestPassword: (Bool) throws -> String) async throws {
+    private func unlockForPDF(_ temporary: CryptoSession, _ configuration: CryptoConfiguration, _ requestID: UUID, _ requestPassword: (Bool) throws -> String, reason: String) async throws {
+        
+        guard requestID == accessID, !isBusy else {
+            throw CancellationError()
+        }
+
+        if try await unlockWithTouchID(temporary, configuration, reason: reason) {
+            return
+        }
+
         var retry = false
 
         while true {
+           
             try Task.checkCancellation()
 
             guard requestID == accessID, !isBusy else {
