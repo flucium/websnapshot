@@ -12,8 +12,10 @@ enum AppearanceSettingsService {
         switch appearance {
         case .light:
             return "Light"
+            
         case .dark:
             return "Dark"
+        
         case .system:
             return "System"
         }
@@ -21,9 +23,12 @@ enum AppearanceSettingsService {
     
     static func save(_ modelContext:ModelContext, _ appearance: AppearanceSettings.Appearance) throws  {
         do {
+            
             try upsert( modelContext, appearance)
+            
         } catch let error as AppError {
             modelContext.rollback()
+            
             throw error
         } catch {
             modelContext.rollback()
@@ -47,9 +52,13 @@ enum AppearanceSettingsService {
     
     static func reset(_ modelContext: ModelContext) throws{
         do {
+            
             try upsert(modelContext,.system)
+            
         } catch let error as AppError {
+            
             modelContext.rollback()
+            
             throw error
         } catch {
             modelContext.rollback()
@@ -124,8 +133,11 @@ enum StorageSettingsService {
         let url: URL
 
         do {
+            
             url = try URL.resolveSecurityScopedBookmarkData(bookmarkData, &isStale)
+            
         } catch {
+            
             guard URL.bookmarkTargetIsMissing(bookmarkData, error), let path = storageSettings.first?.fixedStoragePath else {
                 throw error
             }
@@ -134,9 +146,11 @@ enum StorageSettingsService {
         }
 
         if FileIO.isInTrash(url) {
+            
             return storageSettings.first?.fixedStoragePath.map {
                 URL(fileURLWithPath: $0, isDirectory: true)
             }
+            
         }
 
         if isStale {
@@ -179,11 +193,14 @@ enum StorageSettingsService {
 
     static func title(_ storage: StorageSettings.Storage) -> String {
         switch storage {
+            
         case .fixed:
             return "Fixed"
+            
         case .flexibility:
             return "Flexibility"
         }
+        
     }
 
     static func save(_ modelContext: ModelContext,_ storage: StorageSettings.Storage, _ librarySyncService: LibrarySyncService) throws {
@@ -203,9 +220,17 @@ enum StorageSettingsService {
         }
         
         do {
+            let previous = try LibrarySyncSettings.settings(modelContext)?.storage
+
             try upsert(modelContext,storage)
+
+            if previous != storage {
+                librarySyncService.crypto.storageDidChange()
+            }
+            
         } catch let error as AppError {
             modelContext.rollback()
+            
             throw error
         } catch {
             modelContext.rollback()
@@ -243,12 +268,15 @@ enum StorageSettingsService {
 
             try PDFFileService.registerUntracked(pdfs, modelContext)
 
+            var folderChanged = false
+
             try upsert(modelContext, .fixed) {
                 settings in
                 
                 settings.storage = .fixed
                 
                 if settings.fixedStoragePath != url.path {
+                    folderChanged = true
                     
                     settings.cryptoLibraryID = nil
                     
@@ -260,6 +288,10 @@ enum StorageSettingsService {
                 settings.fixedStoragePath = url.path
             
                 settings.fixedStorageBookmarkData = bookmarkData
+            }
+
+            if folderChanged {
+                librarySyncService.crypto.storageDidChange()
             }
             
         } catch let error as AppError {
@@ -333,10 +365,19 @@ enum StorageSettingsService {
                 settings.fixedStoragePath = nil
                 
                 settings.fixedStorageBookmarkData = nil
+
+                settings.cryptoLibraryID = nil
+                
+                settings.cryptoKeyID = nil
+                
+                settings.cryptoConfigurationRevision = nil
             }
+
+            librarySyncService.crypto.storageDidChange()
             
         } catch let error as AppError {
             modelContext.rollback()
+            
             throw error
         } catch {
             modelContext.rollback()
@@ -352,6 +393,7 @@ enum StorageSettingsService {
         let current = settings.first ?? StorageSettings(storage)
         
         if settings.isEmpty {
+            
             modelContext.insert(current)
         } else {
             current.storage = storage
@@ -448,6 +490,7 @@ final class FixedStorageOwnership {
             let owner: UUID
             
             if let existing = try readOwnerID() {
+                
                 owner = existing
             } else {
                 
@@ -524,6 +567,7 @@ final class FixedStorageOwnership {
     }
 
     private nonisolated static func readMarker(at url: URL) throws -> Marker? {
+        
         guard try markerIsPresent(at: url) else {
             return nil
         }
