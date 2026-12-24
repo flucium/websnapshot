@@ -363,7 +363,18 @@ final class LibraryDeletionTests: XCTestCase {
 
     func testResetClearsLocalDataAndOnlyMovesLocalPDFsToTrash() throws {
         let directory = try temporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: directory) }
+        defer { try? FileIO.moveToTrash(directory) }
+        let files = BiometricConfigurationFileService(directory: directory.appendingPathComponent("Biometrics", isDirectory: true))
+        let sync = LibrarySyncService(crypto: LibraryCryptoService(biometricFiles: files))
+        try FileManager.default.createDirectory(at: files.directory, withIntermediateDirectories: false)
+        let first = files.directory.appendingPathComponent(UUID().uuidString + ".json")
+        let second = files.directory.appendingPathComponent(UUID().uuidString + ".json")
+        let unrelated = files.directory.appendingPathComponent("other.json")
+
+        for url in [first, second, unrelated] {
+            try Data("fixture".utf8).write(to: url, options: .withoutOverwriting)
+        }
+
         let cloudDirectory = directory.appendingPathComponent("Library/Mobile Documents/com~apple~CloudDocs")
         try FileManager.default.createDirectory(at: cloudDirectory, withIntermediateDirectories: true)
         let link = directory.appendingPathComponent("Drive")
@@ -402,6 +413,9 @@ final class LibraryDeletionTests: XCTestCase {
         }
 
         XCTAssertEqual(moved, [local.path])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: first.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: second.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: unrelated.path))
         try assertEmpty(container)
         let saved = ModelContext(container)
         XCTAssertEqual(try saved.fetchCount(FetchDescriptor<AppearanceSettings>()), 0)
@@ -410,7 +424,13 @@ final class LibraryDeletionTests: XCTestCase {
 
     func testResetPreservesLocalRecordsWhenTrashMoveFails() throws {
         let directory = try temporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: directory) }
+        defer { try? FileIO.moveToTrash(directory) }
+        let files = BiometricConfigurationFileService(directory: directory.appendingPathComponent("Biometrics", isDirectory: true))
+        let sync = LibrarySyncService(crypto: LibraryCryptoService(biometricFiles: files))
+        try FileManager.default.createDirectory(at: files.directory, withIntermediateDirectories: false)
+        let registration = files.directory.appendingPathComponent(UUID().uuidString + ".json")
+        try Data("fixture".utf8).write(to: registration, options: .withoutOverwriting)
+
         let url = directory.appendingPathComponent("Local.pdf")
         try Data("fixture".utf8).write(to: url)
         let container = try makeContainer()
@@ -425,6 +445,7 @@ final class LibraryDeletionTests: XCTestCase {
             throw CocoaError(.fileWriteNoPermission)
         }))
 
+        XCTAssertTrue(FileManager.default.fileExists(atPath: registration.path))
         let saved = ModelContext(container)
         XCTAssertEqual(try saved.fetchCount(FetchDescriptor<PDFFile>()), 1)
         XCTAssertEqual(try saved.fetchCount(FetchDescriptor<PDFTag>()), 1)

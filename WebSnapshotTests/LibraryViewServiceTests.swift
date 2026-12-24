@@ -12,6 +12,58 @@ final class LibraryViewServiceTests: XCTestCase {
     @MainActor private lazy var sync = LibrarySyncService()
 
     @MainActor
+    func testEncryptedImportsAuthenticateOncePerBatchAndKeepTheFolderLocked() async throws {
+        let library = try BiometricTestLibrary()
+        defer { try? FileIO.moveToTrash(library.root) }
+        try await library.register()
+
+        let data = try makePDFData()
+        let urls = try ["First.pdf", "Second.pdf", "Third.pdf"].map { name in
+            let url = library.root.appendingPathComponent(name)
+            try data.write(to: url, options: .withoutOverwriting)
+            return url
+        }
+
+        let state = LibraryViewState()
+        let sync = library.sync
+
+        func importBatch(_ sources: [URL]) async throws {
+            try sync.beginPDFImport()
+            defer { sync.endPDFImport() }
+
+            await LibraryViewService.importSelectedPDFs(state, library.context, sources, library.directory, sync)
+            XCTAssertFalse(sync.crypto.isUnlocked)
+        }
+
+        try await importBatch(Array(urls.prefix(2)))
+        XCTAssertEqual(library.authentication.unlockCount, 1)
+        XCTAssertEqual(try library.context.fetchCount(FetchDescriptor<PDFFile>()), 2)
+
+        library.authentication.beforeUnlock = { throw CancellationError() }
+        try await importBatch([urls[2]])
+        XCTAssertEqual(library.authentication.unlockCount, 2)
+        XCTAssertFalse(sync.isImportingPDFs)
+        XCTAssertEqual(try library.context.fetchCount(FetchDescriptor<PDFFile>()), 2)
+
+        library.authentication.beforeUnlock = nil
+        try await importBatch([urls[2]])
+        XCTAssertEqual(library.authentication.unlockCount, 3)
+        let imported = try library.context.fetch(FetchDescriptor<PDFFile>())
+        XCTAssertEqual(imported.count, 3)
+        XCTAssertTrue(imported.allSatisfy { $0.isEncrypted })
+
+        try await library.apply(.disable)
+        let file = try XCTUnwrap(imported.first)
+        let result = try await sync.crypto.decrypt(file, library.settings, sync) { _ in
+            XCTFail("Unexpected password request")
+            throw CancellationError()
+        }
+        XCTAssertEqual(result.data, data)
+        XCTAssertEqual(library.authentication.unlockCount, 4)
+        XCTAssertFalse(sync.crypto.isUnlocked)
+    }
+
+    @MainActor
     func testBatchImportCopiesAllPDFsWithUniqueNamesAndSelectsLastImport() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let importDirectory = directory.appendingPathComponent("Library")

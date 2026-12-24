@@ -8,6 +8,31 @@ import XCTest
 final class SettingsViewServiceTests: XCTestCase {
     @MainActor private lazy var sync = LibrarySyncService()
 
+    func testChangingFixedFolderClearsOnlyTheActiveTouchIDState() async throws {
+        let library = try BiometricTestLibrary()
+        defer { try? FileIO.moveToTrash(library.root) }
+        try await library.register()
+        try await library.apply(.disable)
+
+        let crypto = library.sync.crypto
+        let previous = crypto.accessID
+        let id = try XCTUnwrap(library.settings.cryptoLibraryID)
+        let other = library.root.appendingPathComponent("Other", isDirectory: true)
+        try FileManager.default.createDirectory(at: other, withIntermediateDirectories: true)
+        try StorageSettingsService.saveFixedStorage(library.context, other, library.sync)
+
+        XCTAssertNotEqual(crypto.accessID, previous)
+        XCTAssertFalse(crypto.isUnlocked)
+        XCTAssertEqual(crypto.biometricState.registration, .disabled)
+        XCTAssertNil(library.settings.cryptoLibraryID)
+        XCTAssertNotNil(try library.files.load(id))
+
+        try StorageSettingsService.saveFixedStorage(library.context, library.directory, library.sync)
+        try await library.apply(.unlockWithTouchID, password: "")
+        XCTAssertTrue(crypto.isUnlocked)
+        XCTAssertEqual(library.settings.cryptoLibraryID, id)
+    }
+
     func testFixedStorageAcceptsOnlyTheMatchingOwnerID() throws {
         let owner = UUID()
 
