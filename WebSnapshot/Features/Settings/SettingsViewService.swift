@@ -25,6 +25,7 @@ final class SettingsViewService {
                 } else {
                     
                     guard let selected = chooseDirectory(SyncFileStore.defaultCloudDriveURL, "Allow Access to iCloud Drive", "Enable Sync") else {
+                        
                         return false
                     }
                     
@@ -160,6 +161,8 @@ final class SettingsViewService {
         let message = """
         PDFs registered in the library and stored locally will be moved to Trash. Files in iCloud and iCloud Drive will be kept.
 
+        Touch ID registrations for all WebSnapshot folders on this Mac will be moved to Trash. Keep your encryption passwords for recovery.
+
         WebSnapshot will erase all library entries, tags, and search data on this Mac. Its appearance, storage, deletion, and display settings will return to their defaults, and its saved iCloud connection will be cleared.
         """
 
@@ -176,7 +179,7 @@ final class SettingsViewService {
 
         let resetOwnerID = ownerIDOption.state == .on
         
-        var finalMessage = "Click OK to move local library PDFs to Trash and erase the app’s local data and settings."
+        var finalMessage = "Click OK to move local library PDFs and Touch ID registrations to Trash and erase the app’s local data and settings."
         
         if resetOwnerID {
             
