@@ -712,8 +712,17 @@ final class LibraryCryptoService: ObservableObject {
             throw CancellationError()
         }
 
-        if try await unlockWithTouchID(temporary, configuration, reason: reason) {
-            return
+        do {
+            // ===
+            // Touch ID Cancel
+            // (unlockWithTouchID)
+            // ===
+            if try await unlockWithTouchID(temporary, configuration, reason: reason) {
+                return
+            }
+            
+        } catch CryptoError.biometricAuthenticationCancelledByUser {
+            try Task.checkCancellation()
         }
 
         var retry = false
