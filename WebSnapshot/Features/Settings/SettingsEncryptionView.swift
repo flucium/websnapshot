@@ -1,5 +1,6 @@
 import SwiftUI
 import SwiftData
+import WebSnapshotCrypto
 
 struct SettingsEncryptionView: View {
     @Environment(\.modelContext) private var modelContext
@@ -242,6 +243,8 @@ struct SettingsEncryptionView: View {
 
     private func perform(_ operation: LibraryCryptoService.Action, _ expected: CryptoConfigurationFileState) async {
         biometricFailure = nil
+        
+        let requestID = crypto.accessID
 
         defer {
             
@@ -254,6 +257,19 @@ struct SettingsEncryptionView: View {
         do {
             
             try await crypto.apply(operation, expected, currentPassword: "", newPassword: "", modelContext, librarySyncService)
+            
+        } catch CryptoError.biometricAuthenticationCancelledByUser {
+            
+            // ===
+            // Touch ID cancel
+            //  unlockWithTouchID
+            // ===
+            guard operation == .unlockWithTouchID, biometricAction == operation,
+                  !Task.isCancelled, crypto.accessID == requestID, fileState == expected else {
+                return
+            }
+
+            action = .unlock
             
         } catch is CancellationError {
             
