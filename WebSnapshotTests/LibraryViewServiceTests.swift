@@ -1,6 +1,7 @@
 import CoreGraphics
 import Foundation
 import SwiftData
+import WebSnapshotCrypto
 import XCTest
 @testable import WebSnapshot
 
@@ -61,6 +62,35 @@ final class LibraryViewServiceTests: XCTestCase {
         XCTAssertEqual(result.data, data)
         XCTAssertEqual(library.authentication.unlockCount, 4)
         XCTAssertFalse(sync.crypto.isUnlocked)
+    }
+
+    @MainActor
+    func testBatchImportReusesPasswordSessionAfterCancellingTouchID() async throws {
+        let library = try BiometricTestLibrary()
+        defer { try? FileIO.moveToTrash(library.root) }
+        try await library.register()
+        library.authentication.beforeUnlock = { throw CryptoError.biometricAuthenticationCancelledByUser }
+        let sync = library.sync
+        let crypto = sync.crypto
+        let data = try makePDFData()
+        var prompts = 0
+
+        try sync.beginPDFImport()
+        defer { sync.endPDFImport() }
+
+        let accessID = crypto.accessID
+
+        for _ in 1...2 {
+            _ = try await crypto.encrypt(data, UUID(), library.settings, sync, importAccessID: accessID) { retry in
+                XCTAssertFalse(retry)
+                prompts += 1
+                return "password"
+            }
+        }
+
+        XCTAssertEqual(prompts, 1)
+        XCTAssertEqual(library.authentication.unlockCount, 1)
+        XCTAssertFalse(crypto.isUnlocked)
     }
 
     @MainActor

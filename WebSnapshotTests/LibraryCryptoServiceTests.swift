@@ -186,6 +186,59 @@ final class LibraryCryptoServiceTests: XCTestCase {
         XCTAssertEqual(prompts, 2)
     }
 
+    func testCancellingTouchIDRequestsPasswordForAPDFOperation() async throws {
+        let library = try BiometricTestLibrary()
+        defer { try? FileIO.moveToTrash(library.root) }
+        try await library.register()
+        let crypto = library.sync.crypto
+        library.authentication.beforeUnlock = { throw CryptoError.biometricAuthenticationCancelledByUser }
+        var prompts = 0
+
+        _ = try await crypto.encrypt(pdf, UUID(), library.settings, library.sync) { retry in
+            XCTAssertFalse(retry)
+            prompts += 1
+            return "password"
+        }
+
+        XCTAssertEqual(prompts, 1)
+        XCTAssertFalse(crypto.isUnlocked)
+
+        do {
+            _ = try await crypto.encrypt(pdf, UUID(), library.settings, library.sync) { retry in
+                XCTAssertFalse(retry)
+                prompts += 1
+                throw CancellationError()
+            }
+            XCTFail("Cancelling password entry continued the PDF operation")
+        } catch is CancellationError {}
+
+        XCTAssertEqual(prompts, 2)
+        XCTAssertFalse(crypto.isUnlocked)
+        XCTAssertFalse(crypto.isBusy)
+        XCTAssertEqual(crypto.biometricState.registration, .enabled)
+    }
+
+    func testCancellingTouchIDInSettingsAllowsPasswordUnlock() async throws {
+        let library = try BiometricTestLibrary()
+        defer { try? FileIO.moveToTrash(library.root) }
+        try await library.register()
+        let crypto = library.sync.crypto
+        library.authentication.beforeUnlock = { throw CryptoError.biometricAuthenticationCancelledByUser }
+
+        do {
+            try await library.apply(.unlockWithTouchID, password: "")
+            XCTFail("Cancelling Touch ID unlocked the folder")
+        } catch CryptoError.biometricAuthenticationCancelledByUser {}
+
+        XCTAssertFalse(crypto.isUnlocked)
+        XCTAssertFalse(crypto.isBusy)
+        XCTAssertEqual(crypto.biometricState.registration, .enabled)
+
+        try await library.apply(.unlock)
+        XCTAssertTrue(crypto.isUnlocked)
+        XCTAssertEqual(library.authentication.unlockCount, 1)
+    }
+
     func testCancelledAndSupersededAuthenticationCannotUnlockOrPromptForPassword() async throws {
         let library = try BiometricTestLibrary()
         defer { try? FileIO.moveToTrash(library.root) }
@@ -203,6 +256,7 @@ final class LibraryCryptoServiceTests: XCTestCase {
 
         library.authentication.beforeUnlock = { [weak crypto] in
             crypto?.lock()
+            throw CryptoError.biometricAuthenticationCancelledByUser
         }
         do {
             try await library.apply(.unlockWithTouchID, password: "")
