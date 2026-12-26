@@ -38,6 +38,41 @@ struct LibraryView:View {
     private var libraryContentState: LibraryContentState {
         libraryContentService.state
     }
+    
+    private var monitoredPDFFiles: [LibraryViewState.FileSource]? {
+        
+        guard !librarySyncService.isImportingPDFs else {
+            return nil
+        }
+
+        return pdfFiles.map {
+            LibraryViewState.FileSource($0)
+        }
+        .sorted {
+            $0.url.absoluteString < $1.url.absoluteString
+        }
+        
+    }
+
+    private var existingPDFFiles: [PDFFile] {
+        pdfFiles.filter {
+            libraryViewState.fileAvailability($0) != .missing
+        }
+    }
+
+    @ViewBuilder
+    private var translationTaskView: some View {
+        if let request = libraryViewState.translationRequest, request.text != nil {
+            
+            Color.clear.frame(width: 0, height: 0).translationTask(request.configuration) {
+                session in
+                
+                await LibraryViewService.translate(libraryViewState, session, request)
+            }
+            .id(request.id)
+            
+        }
+    }
 
     
     private struct PDFRow: Identifiable {
@@ -337,40 +372,8 @@ struct LibraryView:View {
         
     }
 
-    @ViewBuilder
-    private var translationTaskView: some View {
-        if let request = libraryViewState.translationRequest, request.text != nil {
-            
-            Color.clear.frame(width: 0, height: 0).translationTask(request.configuration) {
-                session in
-                
-                await LibraryViewService.translate(libraryViewState, session, request)
-            }
-            .id(request.id)
-            
-        }
-    }
 
-    private var monitoredPDFFiles: [LibraryViewState.FileSource]? {
-        
-        guard !librarySyncService.isImportingPDFs else {
-            return nil
-        }
-
-        return pdfFiles.map {
-            LibraryViewState.FileSource($0)
-        }
-        .sorted {
-            $0.url.absoluteString < $1.url.absoluteString
-        }
-        
-    }
-
-    private var existingPDFFiles: [PDFFile] {
-        pdfFiles.filter {
-            libraryViewState.fileAvailability($0) != .missing
-        }
-    }
+   
 
     private func displayedPDFRows(_ pdfFiles: [PDFFile]) -> [PDFRow] {
         
@@ -880,6 +883,27 @@ struct LibraryView:View {
         deleteButton(row)
     }
 
+   
+    
+    private func displayFileName(_ pdfFile: PDFFile, _ snapshotHistoryViewState: SnapshotHistoryViewState) -> String {
+        
+        let versions = snapshotHistoryViewState.versions.drop(while: {
+            !snapshotHistoryViewState.isSelected($0)
+        }).map(\.pdfFile)
+
+        return SnapshotHistoryService.displayFileName(versions, libraryViewState.fileURL) ?? pdfFile.resolvedURL.lastPathComponent
+    }
+
+    private func editTags(_ pdfFile: PDFFile) {
+        libraryViewState.presentTagEditor(pdfFile)
+    }
+
+    private func rowTags(_ pdfFile: PDFFile) -> [PDFTag] {
+        Array(pdfFile.tags.sorted {
+            $0.name.localizedStandardCompare($1.name) == .orderedAscending
+        }.prefix(3))
+    }
+
     @ViewBuilder
     private func pdfView() -> some View {
         if let selectedPDFFile = libraryViewState.selectedPDFFile {
@@ -962,26 +986,6 @@ struct LibraryView:View {
                 }
             }
         }
-    }
-
-    
-    private func displayFileName(_ pdfFile: PDFFile, _ snapshotHistoryViewState: SnapshotHistoryViewState) -> String {
-        
-        let versions = snapshotHistoryViewState.versions.drop(while: {
-            !snapshotHistoryViewState.isSelected($0)
-        }).map(\.pdfFile)
-
-        return SnapshotHistoryService.displayFileName(versions, libraryViewState.fileURL) ?? pdfFile.resolvedURL.lastPathComponent
-    }
-
-    private func editTags(_ pdfFile: PDFFile) {
-        libraryViewState.presentTagEditor(pdfFile)
-    }
-
-    private func rowTags(_ pdfFile: PDFFile) -> [PDFTag] {
-        Array(pdfFile.tags.sorted {
-            $0.name.localizedStandardCompare($1.name) == .orderedAscending
-        }.prefix(3))
     }
 
 }
