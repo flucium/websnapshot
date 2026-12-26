@@ -28,6 +28,8 @@ struct FetchView: View {
 
             if fetchViewState.isLoading {
                 
+                // Fetch website
+                //  progress
                 ProgressView(value: fetchViewState.webPage.estimatedProgress)
                     .progressViewStyle(.linear)
                     .accessibilityLabel("Loading webpage")
@@ -47,6 +49,8 @@ struct FetchView: View {
 
             ToolbarItem(placement: .primaryAction) {
                 
+                // Fetch website
+                //  Save button
                 Button("Save PDF", systemImage: "arrow.down.doc") {
                     FetchViewService.saveWebPage(fetchViewState, modelContext, librarySyncService)
                 }
@@ -86,7 +90,9 @@ struct FetchView: View {
         return HStack(spacing: 8) {
             Image(systemName: "globe")
                 .accessibilityHidden(true)
-
+            
+            // Fetch website
+            //  enter a url...
             TextField("Enter a URL", text: $fetchViewState.searchText)
                 .textFieldStyle(.plain)
                 .onSubmit {
@@ -95,13 +101,20 @@ struct FetchView: View {
                     }
                 }
 
+            
+            // Fetch website
+            //  clear button: image - xmark.circle.fill
             if !fetchViewState.searchText.isEmpty || fetchViewState.webPage.url != nil {
+            
                 Button("Clear", systemImage: "xmark.circle.fill") {
                     fetchViewState.clear()
                 }
                 .help("Clear the address and webpage")
+                
             }
-
+            
+            // Fetch website
+            //  load button: image - arrow.right.circle.fill
             Button("Load", systemImage: "arrow.right.circle.fill") {
                 FetchViewService.loadWebPage(fetchViewState)
             }
@@ -116,9 +129,11 @@ struct FetchView: View {
         .background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
         .disabled(fetchViewState.isSaving)
     }
-
+    
+    // Saved pdf view
     private func savedPDFView(_ url: URL) -> some View {
         HStack(spacing: 8) {
+            
             Image(systemName: "checkmark.circle.fill")
                 .foregroundStyle(.green)
                 .accessibilityHidden(true)
@@ -152,6 +167,7 @@ struct FetchView: View {
         .background(Color.green.opacity(0.07))
     }
 
+    // Export view
     private func exportProgressView() -> some View {
         HStack(spacing: 12) {
             
@@ -182,7 +198,8 @@ struct FetchView: View {
         .padding(.vertical, 10)
         
     }
-
+    
+    // Website view
     @ViewBuilder
     private func webView() -> some View {
         if fetchViewState.webPage.url != nil {
