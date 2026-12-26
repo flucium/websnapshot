@@ -9,17 +9,7 @@ struct SettingsEncryptionView: View {
 
     @ObservedObject var crypto: LibraryCryptoService
 
-    @State private var fileState: CryptoConfigurationFileState?
-
-    @State private var action: LibraryCryptoService.Action?
-
-    @State private var biometricAction: LibraryCryptoService.Action?
-
-    @State private var confirmRemoval = false
-
-    @State private var biometricFailure: String?
-    
-    @State private var failure: String?
+    @StateObject private var settingsEncryptionViewState: SettingsEncryptionViewState = SettingsEncryptionViewState()
 
     let settings: StorageSettings?
     
@@ -36,7 +26,7 @@ struct SettingsEncryptionView: View {
     }
 
     private var busy: Bool {
-        crypto.isBusy || librarySyncService.isImportingPDFs || librarySyncService.convertingPDFID != nil || biometricAction != nil
+        crypto.isBusy || librarySyncService.isImportingPDFs || librarySyncService.convertingPDFID != nil || settingsEncryptionViewState.biometricAction != nil
     }
 
     var body: some View {
@@ -54,11 +44,11 @@ struct SettingsEncryptionView: View {
         } set: {
             value in
 
-            guard value != enabled, let fileState else {
+            guard value != enabled, let fileState = settingsEncryptionViewState.fileState else {
                 return
             }
 
-            action = value ? (fileState == .absent ? .create : .enable) : .disable
+            settingsEncryptionViewState.action = value ? (fileState == .absent ? .create : .enable) : .disable
         }) {
             Text("Off").tag(false)
             Text("On").tag(true)
@@ -66,31 +56,32 @@ struct SettingsEncryptionView: View {
         .labelsHidden()
         .pickerStyle(.segmented)
         .frame(maxWidth: 360)
-        .disabled(folder == nil || fileState == nil || busy)
+        .disabled(folder == nil || settingsEncryptionViewState.fileState == nil || busy)
         .task(id: folder) {
-            action = nil
+            settingsEncryptionViewState.action = nil
             
-            biometricAction = nil
+            settingsEncryptionViewState.biometricAction = nil
             
-            confirmRemoval = false
+            settingsEncryptionViewState.confirmRemoval = false
             
             await refresh()
         }
-        .task(id: biometricAction) {
-            guard let biometricAction, let fileState else {
+        .task(id: settingsEncryptionViewState.biometricAction) {
+            guard let biometricAction = settingsEncryptionViewState.biometricAction,
+                  let fileState = settingsEncryptionViewState.fileState else {
                 return
             }
 
             await perform(biometricAction, fileState)
         }
-        .sheet(item: $action, onDismiss: {
+        .sheet(item: $settingsEncryptionViewState.action, onDismiss: {
             Task {
                 await refresh()
             }
         }) {
             operation in
 
-            if let fileState {
+            if let fileState = settingsEncryptionViewState.fileState {
                 SettingsEncryptionPasswordView(crypto: crypto, action: operation, fileState: fileState)
             }
         }
@@ -99,7 +90,7 @@ struct SettingsEncryptionView: View {
             Text("Turn off Sync and choose a local Fixed folder to use encryption.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
-        } else if let failure {
+        } else if let failure = settingsEncryptionViewState.failure {
             Text(failure)
                 .font(.callout)
                 .foregroundStyle(.red)
@@ -110,7 +101,7 @@ struct SettingsEncryptionView: View {
                 }
             }
             
-        } else if let fileState {
+        } else if let fileState = settingsEncryptionViewState.fileState {
             
             if case .available = fileState {
                 HStack {
@@ -124,23 +115,23 @@ struct SettingsEncryptionView: View {
                     } else if crypto.biometricState.canUnlock {
                       
                         Button("Unlock with Touch ID") {
-                            biometricAction = .unlockWithTouchID
+                            settingsEncryptionViewState.biometricAction = .unlockWithTouchID
                         }
 
                         Button("Use Password…") {
-                            action = .unlock
+                            settingsEncryptionViewState.action = .unlock
                         }
                         
                     } else {
                        
                         Button("Unlock…") {
-                            action = .unlock
+                            settingsEncryptionViewState.action = .unlock
                         }
                         
                     }
 
                     Button("Change Password…") {
-                        action = .changePassword
+                        settingsEncryptionViewState.action = .changePassword
                     }
                 }
                 .disabled(busy)
@@ -177,12 +168,12 @@ struct SettingsEncryptionView: View {
                     Label("Touch ID", systemImage: "touchid")
 
                     Button("Set Up Again…") {
-                        action = .registerTouchID
+                        settingsEncryptionViewState.action = .registerTouchID
                     }
                     .disabled(state.availability != .available)
 
                     Button("Remove…") {
-                        confirmRemoval = true
+                        settingsEncryptionViewState.confirmRemoval = true
                     }
                     
                 } else {
@@ -193,9 +184,9 @@ struct SettingsEncryptionView: View {
                         value in
                         
                         if value {
-                            action = .registerTouchID
+                            settingsEncryptionViewState.action = .registerTouchID
                         } else {
-                            confirmRemoval = true
+                            settingsEncryptionViewState.confirmRemoval = true
                         }
                     })
                     .toggleStyle(.switch)
@@ -213,7 +204,7 @@ struct SettingsEncryptionView: View {
                     
                 }
 
-                if biometricAction != nil {
+                if settingsEncryptionViewState.biometricAction != nil {
                     ProgressView().controlSize(.small)
                 }
             }
@@ -222,16 +213,16 @@ struct SettingsEncryptionView: View {
                 .font(.callout)
                 .foregroundStyle(.secondary)
 
-            if let biometricFailure {
+            if let biometricFailure = settingsEncryptionViewState.biometricFailure {
                 Text(biometricFailure)
                     .font(.callout)
                     .foregroundStyle(.red)
             }
         }
-        .alert("Turn Off Touch ID for This Folder?", isPresented: $confirmRemoval) {
+        .alert("Turn Off Touch ID for This Folder?", isPresented: $settingsEncryptionViewState.confirmRemoval) {
             
             Button("Turn Off Touch ID", role: .destructive) {
-                biometricAction = .removeTouchID
+                settingsEncryptionViewState.biometricAction = .removeTouchID
             }
 
             Button("Cancel", role: .cancel) {}
@@ -242,14 +233,14 @@ struct SettingsEncryptionView: View {
     }
 
     private func perform(_ operation: LibraryCryptoService.Action, _ expected: CryptoConfigurationFileState) async {
-        biometricFailure = nil
+        settingsEncryptionViewState.biometricFailure = nil
         
         let requestID = crypto.accessID
 
         defer {
             
-            if biometricAction == operation {
-                biometricAction = nil
+            if settingsEncryptionViewState.biometricAction == operation {
+                settingsEncryptionViewState.biometricAction = nil
             }
             
         }
@@ -264,28 +255,28 @@ struct SettingsEncryptionView: View {
             // Touch ID cancel
             //  unlockWithTouchID
             // ===
-            guard operation == .unlockWithTouchID, biometricAction == operation,
-                  !Task.isCancelled, crypto.accessID == requestID, fileState == expected else {
+            guard operation == .unlockWithTouchID, settingsEncryptionViewState.biometricAction == operation,
+                  !Task.isCancelled, crypto.accessID == requestID, settingsEncryptionViewState.fileState == expected else {
                 return
             }
 
-            action = .unlock
+            settingsEncryptionViewState.action = .unlock
             
         } catch is CancellationError {
             
             return
         } catch {
-            biometricFailure = error.localizedDescription
+            settingsEncryptionViewState.biometricFailure = error.localizedDescription
         }
     }
 
     private func refresh() async {
         
-        fileState = nil
+        settingsEncryptionViewState.fileState = nil
         
-        failure = nil
+        settingsEncryptionViewState.failure = nil
         
-        biometricFailure = nil
+        settingsEncryptionViewState.biometricFailure = nil
 
         guard folder != nil, let settings else {
             return
@@ -301,11 +292,11 @@ struct SettingsEncryptionView: View {
                     crypto.refreshBiometrics(configuration)
                 }
 
-                fileState = result
+                settingsEncryptionViewState.fileState = result
             }
         } catch {
             if !Task.isCancelled {
-                failure = error.localizedDescription
+                settingsEncryptionViewState.failure = error.localizedDescription
             }
         }
     }
