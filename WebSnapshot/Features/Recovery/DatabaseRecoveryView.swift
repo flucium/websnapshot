@@ -70,3 +70,24 @@ struct DatabaseRecoveryView: View {
         }
     }
 }
+
+// ===
+// macOS
+// ===
+#if os(macOS)
+#Preview("Library Recovery") {
+    let libraryStartupService = LibraryStartupService {
+        throw NSError(domain: "WebSnapshot.Preview",code: 1,userInfo: [NSLocalizedDescriptionKey: "Simulated library opening failure."])
+    }
+
+    return DatabaseRecoveryView(libraryStartupService: libraryStartupService) {
+        Task {
+            await libraryStartupService.open()
+        }
+    }
+    .task {
+        await libraryStartupService.open()
+    }
+    .frame(width: 620, height: 380)
+}
+#endif
