@@ -165,36 +165,7 @@ final class LibraryViewService {
         }
     }
 
-    private static func confirmConversion(_ conversion: PDFConversionService) -> Bool {
-        let alert = NSAlert()
-
-        alert.alertStyle = .warning
-        
-        alert.messageText = conversion.decrypting ? "Decrypt This PDF?" : "Encrypt This PDF?"
-
-        let effect = conversion.decrypting
-            ? "The new PDF will be readable without the folder password."
-            : "The unencrypted original will remain readable in Trash."
-
-        alert.informativeText = """
-        Only this version will change. WebSnapshot will verify the new file and update the Library before moving the original to Trash.
-
-        Original file to move to Trash:
-        \(conversion.source.path)
-
-        New file:
-        \(conversion.destination.path)
-
-        \(effect) Recovery from Trash is not guaranteed.
-        """
-
-        alert.addButton(withTitle: conversion.decrypting ? "Decrypt PDF" : "Encrypt PDF").keyEquivalent = ""
-        
-        alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
-
-        return alert.runModal() == .alertFirstButtonReturn
-    }
-
+    
     static func exportPDF(_ libraryViewState: LibraryViewState, _ pdfFile: PDFFile, _ modelContext: ModelContext, _ librarySyncService: LibrarySyncService) {
         
         guard !pdfFile.isEncrypted else {
@@ -706,6 +677,35 @@ final class LibraryViewService {
         }
     }
 
+    private static func confirmConversion(_ conversion: PDFConversionService) -> Bool {
+        let alert = NSAlert()
+
+        alert.alertStyle = .warning
+        
+        alert.messageText = conversion.decrypting ? "Decrypt This PDF?" : "Encrypt This PDF?"
+
+        let effect = conversion.decrypting
+            ? "The new PDF will be readable without the folder password."
+            : "The unencrypted original will remain readable in Trash."
+
+        alert.informativeText = """
+        Only this version will change. WebSnapshot will verify the new file and update the Library before moving the original to Trash.
+
+        Original file to move to Trash:
+        \(conversion.source.path)
+
+        New file:
+        \(conversion.destination.path)
+
+        \(effect) Recovery from Trash is not guaranteed.
+        """
+
+        alert.addButton(withTitle: conversion.decrypting ? "Decrypt PDF" : "Encrypt PDF").keyEquivalent = ""
+        
+        alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
+
+        return alert.runModal() == .alertFirstButtonReturn
+    }
 
     private static func importDirectory(_ modelContext: ModelContext, _ librarySyncService: LibrarySyncService) throws -> URL? {
         
