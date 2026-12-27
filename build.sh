@@ -2,35 +2,29 @@
 
 set -eu
 
-if (( $# > 1 )); then
-    print -u2 "Usage: zsh ${0:t} [debug|release|clean]"
+usage() {
+    print -u2 "Usage: zsh ${0:t} [debug|debug-clean|release|release-clean|clean]"
     exit 1
-fi
+}
 
-action=build
-build_settings=()
-
+(( $# <= 1 )) || usage
 case "${1:-debug}" in
-    debug)
-        configuration=Debug
-        ;;
-    release)
-        configuration=Release
-        build_settings=(
-            DEPLOYMENT_POSTPROCESSING=YES
-            STRIP_INSTALLED_PRODUCT=YES
-            STRIP_STYLE=non-global
-        )
-        ;;
-    clean)
-        configuration=Debug
-        action=clean
-        ;;
-    *)
-        print -u2 "Usage: zsh ${0:t} [debug|release|clean]"
-        exit 1
-        ;;
+    debug)         configuration=Debug;   actions=(build) ;;
+    debug-clean)   configuration=Debug;   actions=(clean build) ;;
+    release)       configuration=Release; actions=(build) ;;
+    release-clean) configuration=Release; actions=(clean build) ;;
+    clean)         configuration=Debug;   actions=(clean) ;;
+    *)             usage ;;
 esac
+
+build_settings=()
+if [[ $configuration == Release ]]; then
+    build_settings=(
+        DEPLOYMENT_POSTPROCESSING=YES
+        STRIP_INSTALLED_PRODUCT=YES
+        STRIP_STYLE=non-global
+    )
+fi
 
 exec xcodebuild \
     -project "${0:A:h}/WebSnapshot.xcodeproj" \
@@ -38,4 +32,4 @@ exec xcodebuild \
     -configuration "$configuration" \
     -destination 'platform=macOS' \
     "${build_settings[@]}" \
-    "$action"
+    "${actions[@]}"
