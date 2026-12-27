@@ -8,7 +8,7 @@ fail() {
 }
 
 usage() {
-    print -ru2 -- "Usage: ${0:t} <websnapshot-dir> <websnapshot-crypto-dir> [debug|debub|release]"
+    print -ru2 -- "Usage: ${0:t} <websnapshot-dir> <websnapshot-crypto-dir> [debug|debub|debug-clean|release|release-clean]"
     exit 2
 }
 
@@ -34,10 +34,11 @@ read_versions() {
 }
 
 (( $# == 2 || $# == 3 )) || usage
-case ${3-debug} in
-    debug|debub) mode=debug ;;
-    release)     mode=release ;;
-    *)           usage ;;
+mode=${3-debug}
+case "$mode" in
+    debug|debug-clean|release|release-clean) ;;
+    debub) mode=debug ;;
+    *) usage ;;
 esac
 
 [[ -d $1 ]] || fail "WebSnapshot directory not found: $1"
