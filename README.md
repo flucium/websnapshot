@@ -79,6 +79,21 @@ Based on Apple/Swift standard libraries.
         - Toolchain: stable-aarch64-apple-darwin
         - Version: 1.101.0
 
+### Build command(sh)
+- zsh build.sh
+- zsh build.sh debug
+- zsh build.sh release
+- zsh build.sh clean
+- zsh build.sh debug-clean
+- zsh build.sh release-clean  
+- zsh full-build.sh ./websnapshot ../websnapshot-crypto
+- zsh full-build.sh ./websnapshot ../websnapshot-crypto debug
+- zsh full-build.sh ./websnapshot ../websnapshot-crypto release
+- zsh full-build.sh ./websnapshot ../websnapshot-crypto clean
+- zsh full-build.sh ./websnapshot ../websnapshot-crypto debug-clean
+- zsh full-build.sh ./websnapshot ../websnapshot-crypto release-clean
+- zsh full-build.sh . ../websnapshot-crypto release && zsh package-release.sh
+
 ## ToDo
 [WebSnapshot](TODO_websnapshot.md)
 
