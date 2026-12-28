@@ -1,10 +1,3 @@
-//
-//  WebSnapshotInstallerUITests.swift
-//  WebSnapshotInstallerUITests
-//
-//  Created by FURUKAWA on 2026/12/28.
-//
-
 import Testing
 import XCUIAutomation
 

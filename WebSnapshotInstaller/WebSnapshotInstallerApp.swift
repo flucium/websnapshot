@@ -1,10 +1,3 @@
-//
-//  WebSnapshotInstallerApp.swift
-//  WebSnapshotInstaller
-//
-//  Created by FURUKAWA on 2026/12/28.
-//
-
 import SwiftUI
 
 @main

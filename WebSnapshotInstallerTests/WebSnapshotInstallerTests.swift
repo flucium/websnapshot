@@ -1,10 +1,3 @@
-//
-//  WebSnapshotInstallerTests.swift
-//  WebSnapshotInstallerTests
-//
-//  Created by FURUKAWA on 2026/12/28.
-//
-
 import Testing
 @testable import WebSnapshotInstaller
 
