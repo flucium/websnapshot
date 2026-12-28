@@ -93,7 +93,10 @@ private enum MainWindowRequest: Codable, Hashable {
 
 // Menu
 private struct AppCommands: Commands {
+    
     @Environment(\.openWindow) private var openWindow
+    
+    @Environment(\.openURL) private var openURL
     
     @Binding var showLibraryHistory: Bool
     
@@ -105,11 +108,20 @@ private struct AppCommands: Commands {
 
     var body: some Commands {
         CommandGroup(replacing: .appInfo) {
+            
+            // About
             Button("About WebSnapshot") {
                 openWindow(id: AboutView.windowID)
             }
+            
+            // Check for update
+            Button("Check for updates...") {
+                
+            }
         }
         CommandGroup(replacing: .appSettings) {
+            
+            // Settings
             Button("Settings") {
                 if !appDelegate.showSettingsInExistingWindow() {
                     openWindow(value: MainWindowRequest.settings)
