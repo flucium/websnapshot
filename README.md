@@ -94,7 +94,7 @@ Based on Apple/Swift standard libraries.
 - zsh full-build.sh ./websnapshot ../websnapshot-crypto release-clean
 - zsh full-build.sh . ../websnapshot-crypto release && zsh package-release.sh
 
-## Checksum
+### Checksum
 - e.g. zsh full-build.sh . ../websnapshot-crypto release && zsh package-release.sh
 - zsh checksum.sh
 
