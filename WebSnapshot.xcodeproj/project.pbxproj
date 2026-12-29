@@ -19,6 +19,9 @@
 		D40000000000000000000001 /* HomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9E0A733230C139AC0064A966 /* HomeView.swift */; };
 		D40000000000000000000002 /* WebSnapshotDataInspectorApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9E0A733130C139660064A966 /* WebSnapshotDataInspectorApp.swift */; };
 		E50000000000000000000001 /* WebSnapshotCrypto in Frameworks */ = {isa = PBXBuildFile; productRef = E50000000000000000000002 /* WebSnapshotCrypto */; };
+		C30000000000000000000003 /* TERMSOFUSE in Resources */ = {isa = PBXBuildFile; fileRef = C30000000000000000000013 /* TERMSOFUSE */; };
+		C30000000000000000000004 /* LICENSE in Resources */ = {isa = PBXBuildFile; fileRef = C30000000000000000000011 /* LICENSE */; };
+		C30000000000000000000005 /* LICENSE_THIRDPARTY in Resources */ = {isa = PBXBuildFile; fileRef = C30000000000000000000012 /* LICENSE_THIRDPARTY */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -84,6 +87,7 @@
 		B20000000000000000000018 /* WebSnapshotSafariExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; path = WebSnapshotSafariExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		C30000000000000000000011 /* LICENSE */ = {isa = PBXFileReference; lastKnownFileType = text; path = LICENSE; sourceTree = "<group>"; };
 		C30000000000000000000012 /* LICENSE_THIRDPARTY */ = {isa = PBXFileReference; lastKnownFileType = text; path = LICENSE_THIRDPARTY; sourceTree = "<group>"; };
+		C30000000000000000000013 /* TERMSOFUSE */ = {isa = PBXFileReference; lastKnownFileType = text; path = TERMSOFUSE; sourceTree = "<group>"; };
 		D40000000000000000000003 /* WebSnapshotDataInspector.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = WebSnapshotDataInspector.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
@@ -201,6 +205,7 @@
 				A10000022FB5000000000002 /* WebSnapshotTests */,
 				C30000000000000000000011 /* LICENSE */,
 				C30000000000000000000012 /* LICENSE_THIRDPARTY */,
+				C30000000000000000000013 /* TERMSOFUSE */,
 				9E35588830E22D7100E9D39C /* WebSnapshotInstaller */,
 				9E35589630E22D7100E9D39C /* WebSnapshotInstallerTests */,
 				9E3558A030E22D7100E9D39C /* WebSnapshotInstallerUITests */,
@@ -467,6 +472,9 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				C30000000000000000000003 /* TERMSOFUSE in Resources */,
+				C30000000000000000000004 /* LICENSE in Resources */,
+				C30000000000000000000005 /* LICENSE_THIRDPARTY in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
