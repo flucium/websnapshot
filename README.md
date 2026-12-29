@@ -1,9 +1,8 @@
 # WebSnapshot
-<!--!["WebSnapshot"](./WebSnapshot_v2.2.0_macOS_screenshot.png)-->
 
 WebSnapshot is a macOS app for saving web pages as PDFs and organizing them in a searchable library. Use it to keep copies of articles, technical documentation, and product manuals you want to revisit. If you save the same page again, you can open earlier copies from its version history.
 
-<img src="WebSnapshot_v2.2.0_macOS_screenshot.png" width="50%" alt="WebSnapshot v2.2.0">
+<img src="WebSnapshot_macOS_screenshot.png" width="50%" alt="WebSnapshot">
 
 ## Save web pages
 
