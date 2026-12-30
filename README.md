@@ -48,7 +48,6 @@ Based on Apple/Swift standard libraries.
 
 **WebSnapshotCrypto**
 - URL: [github.com/flucium/websnapshot-crypto](https://github.com/flucium/websnapshot-crypto)
-- Version: [WebSnapshotCrypto v0.0.2](https://github.com/flucium/websnapshot-crypto/releases/tag/v0.0.2)
 
 ## Development
 - Platform
