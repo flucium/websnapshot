@@ -8,7 +8,7 @@ fail() {
 }
 
 usage() {
-    print -ru2 -- "Usage: ${0:t} <websnapshot-dir> <websnapshot-crypto-dir> [debug|debub|debug-clean|release|release-clean]"
+    print -ru2 -- "Usage: ${0:t} <websnapshot-dir> <websnapshot-crypto-dir> [debug|debub|debug-clean|release|release-clean|clean]"
     exit 2
 }
 
@@ -36,7 +36,7 @@ read_versions() {
 (( $# == 2 || $# == 3 )) || usage
 mode=${3-debug}
 case "$mode" in
-    debug|debug-clean|release|release-clean) ;;
+    debug|debug-clean|release|release-clean|clean) ;;
     debub) mode=debug ;;
     *) usage ;;
 esac
@@ -82,5 +82,5 @@ fi
 [[ $expected_dir -ef $crypto_dir ]] ||
     fail "Cannot use $crypto_dir because $expected_dir already exists and points elsewhere."
 
-print -r -- "Building $mode ($app_versions)"
+print -r -- "WebSnapshot and WebSnapshotInstaller: $mode ($app_versions)"
 exec /bin/zsh -f "$build_script" "$mode"

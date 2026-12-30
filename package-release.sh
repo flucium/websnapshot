@@ -55,53 +55,68 @@ for license in "$app_dir/LICENSE" "$app_dir/LICENSE_THIRDPARTY"; do
     [[ -f $license && -r $license ]] || fail "Cannot read $license"
 done
 
-# Query the same Release settings as build.sh. Never build or clean here.
-build_settings=$(/usr/bin/xcodebuild \
-    -project "$app_dir/WebSnapshot.xcodeproj" \
-    -scheme WebSnapshot \
-    -configuration Release \
-    -destination 'platform=macOS' \
-    -disableAutomaticPackageResolution -skipPackageUpdates \
-    DEPLOYMENT_POSTPROCESSING=YES \
-    STRIP_INSTALLED_PRODUCT=YES \
-    STRIP_STYLE=non-global \
-    -showBuildSettings -json) || fail "Cannot obtain Release build settings"
+# Check both products before creating any output. Never build or clean here.
+apps=()
+required_files=("$package_name/LICENSE" "$package_name/LICENSE_THIRDPARTY")
+for scheme in WebSnapshot WebSnapshotInstaller; do
+    build_settings=$(/usr/bin/xcodebuild \
+        -project "$app_dir/WebSnapshot.xcodeproj" \
+        -scheme "$scheme" \
+        -configuration Release \
+        -destination 'platform=macOS' \
+        -disableAutomaticPackageResolution -skipPackageUpdates \
+        DEPLOYMENT_POSTPROCESSING=YES \
+        STRIP_INSTALLED_PRODUCT=YES \
+        STRIP_STYLE=non-global \
+        -showBuildSettings -json) || fail "Cannot obtain Release build settings for $scheme"
 
-# The scheme also includes the Safari extension. Target order is not fixed.
-target_key=''
-idx=0
-while target=$(setting "$idx.target" 2>/dev/null); do
-    if [[ $target == WebSnapshot ]]; then
-        [[ -z $target_key ]] || fail "Multiple WebSnapshot targets in build settings"
-        target_key="$idx.buildSettings"
+    # The WebSnapshot scheme also includes the Safari extension. Target order is not fixed.
+    target_key=''
+    idx=0
+    while target=$(setting "$idx.target" 2>/dev/null); do
+        if [[ $target == "$scheme" ]]; then
+            [[ -z $target_key ]] || fail "Multiple $scheme targets in build settings"
+            target_key="$idx.buildSettings"
+        fi
+        (( ++idx ))
+    done
+    [[ -n $target_key ]] || fail "No $scheme target in build settings"
+
+    configuration=$(setting "$target_key.CONFIGURATION") || fail "Missing CONFIGURATION"
+    build_dir=$(setting "$target_key.TARGET_BUILD_DIR") || fail "Missing TARGET_BUILD_DIR"
+    product=$(setting "$target_key.FULL_PRODUCT_NAME") || fail "Missing FULL_PRODUCT_NAME"
+    executable=$(setting "$target_key.EXECUTABLE_PATH") || fail "Missing EXECUTABLE_PATH"
+    [[ $configuration == Release && $build_dir == /* && $product == "$scheme.app" ]] ||
+        fail "Unexpected build product: $configuration $build_dir/$product"
+    [[ ${executable:h} == "$product/Contents/MacOS" ]] || fail "Unexpected executable: $executable"
+
+    app="$build_dir/$product"
+    binary="$build_dir/$executable"
+    plist="$app/Contents/Info.plist"
+    [[ -d $app ]] || fail "Release app not found: $app"
+    [[ -f $binary && -x $binary ]] || fail "Missing or non-executable file: $binary"
+    app_version=$(/usr/bin/plutil -extract CFBundleShortVersionString raw -o - "$plist") ||
+        fail "Cannot read CFBundleShortVersionString from $plist"
+
+    # The installer has its own version, independent of version.txt.
+    expected_version=$version
+    if [[ $scheme == WebSnapshotInstaller ]]; then
+        expected_version=$(setting "$target_key.MARKETING_VERSION") || fail "Missing MARKETING_VERSION for $scheme"
     fi
-    (( ++idx ))
+    [[ -n $expected_version && $app_version == "$expected_version" ]] ||
+        fail "Version mismatch: expected $expected_version, $product has $app_version"
+    /usr/bin/lipo "$binary" -verify_arch arm64 || fail "Cannot verify arm64 support: $binary"
+
+    print -r -- "Packaging $app ($app_version)"
+    apps+=("$app")
+    required_files+=("$package_name/$product/Contents/Info.plist" "$package_name/$executable")
 done
-[[ -n $target_key ]] || fail "No WebSnapshot target in build settings"
 
-configuration=$(setting "$target_key.CONFIGURATION") || fail "Missing CONFIGURATION"
-build_dir=$(setting "$target_key.TARGET_BUILD_DIR") || fail "Missing TARGET_BUILD_DIR"
-product=$(setting "$target_key.FULL_PRODUCT_NAME") || fail "Missing FULL_PRODUCT_NAME"
-executable=$(setting "$target_key.EXECUTABLE_PATH") || fail "Missing EXECUTABLE_PATH"
-[[ $configuration == Release && $build_dir == /* && $product == WebSnapshot.app ]] ||
-    fail "Unexpected build product: $configuration $build_dir/$product"
-[[ ${executable:h} == "$product/Contents/MacOS" ]] || fail "Unexpected executable: $executable"
-
-app="$build_dir/$product"
-binary="$build_dir/$executable"
-plist="$app/Contents/Info.plist"
-[[ -d $app ]] || fail "Release app not found: $app"
-[[ -f $binary && -x $binary ]] || fail "Missing or non-executable file: $binary"
-app_version=$(/usr/bin/plutil -extract CFBundleShortVersionString raw -o - "$plist") ||
-    fail "Cannot read CFBundleShortVersionString from $plist"
-[[ $app_version == "$version" ]] ||
-    fail "Version mismatch: version.txt has $version, $product has $app_version"
-/usr/bin/lipo "$binary" -verify_arch arm64 || fail "Cannot verify arm64 support: $binary"
-
-print -r -- "Packaging $app ($version)"
 /bin/mkdir "$package_dir" || fail "Cannot create $package_dir"
 package_dir_id=$(/usr/bin/stat -f '%d:%i' "$package_dir") || fail "Cannot identify $package_dir"
-/usr/bin/ditto "$app" "$package_dir/$product" || fail "Cannot copy $product"
+for app in "${apps[@]}"; do
+    /usr/bin/ditto "$app" "$package_dir/${app:t}" || fail "Cannot copy ${app:t}"
+done
 /bin/cp "$app_dir/LICENSE" "$app_dir/LICENSE_THIRDPARTY" "$package_dir/" ||
     fail "Cannot copy license files"
 
@@ -111,9 +126,7 @@ COPYFILE_DISABLE=1 /usr/bin/tar -cf - --exclude '._*' -C "$app_dir" "$package_na
     fail "Cannot create $archive"
 
 /usr/bin/gzip -t "$archive" || fail "Invalid gzip stream: $archive"
-/usr/bin/tar -tzf "$archive" \
-    "$package_name/$product/Contents/Info.plist" "$package_name/$executable" \
-    "$package_name/LICENSE" "$package_name/LICENSE_THIRDPARTY" > /dev/null ||
+/usr/bin/tar -tzf "$archive" "${required_files[@]}" > /dev/null ||
     fail "Cannot verify required files in $archive"
 
 print -r -- "Created: $package_dir"

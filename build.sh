@@ -26,10 +26,15 @@ if [[ $configuration == Release ]]; then
     )
 fi
 
-exec xcodebuild \
-    -project "${0:A:h}/WebSnapshot.xcodeproj" \
-    -scheme WebSnapshot \
-    -configuration "$configuration" \
-    -destination 'platform=macOS' \
-    "${build_settings[@]}" \
-    "${actions[@]}"
+# Both schemes share a products directory. Finish all cleans before building.
+for action in "${actions[@]}"; do
+    for scheme in WebSnapshot WebSnapshotInstaller; do
+        xcodebuild \
+            -project "${0:A:h}/WebSnapshot.xcodeproj" \
+            -scheme "$scheme" \
+            -configuration "$configuration" \
+            -destination 'platform=macOS' \
+            "${build_settings[@]}" \
+            "$action"
+    done
+done
