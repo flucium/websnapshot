@@ -102,22 +102,28 @@ final class GitHubReleaseClient {
             release = try await latestPrerelease(startingAt: firstPageURL)
         }
         
+        // release
         guard release.tagName.range(of: #"\Av[0-9]+\.[0-9]+\.[0-9]+\z"#, options: .regularExpression) != nil else {
         
             throw AppError(kind: .releaseUnavailable, userMessage: "The WebSnapshot release tag is invalid.", diagnosticMessage: "Expected vX.Y.Z, found \(release.tagName).")
             
         }
 
+        // version
         let version = String(release.tagName.dropFirst())
 
+        // asset name
         let assetName = "websnapshot-\(version)-aarch64-macos.tar.gz"
 
+        // asset
         guard let asset = release.assets.first(where: { $0.name == assetName }) else {
             
             throw AppError(kind: .releaseUnavailable, userMessage: "The WebSnapshot release package is unavailable.", diagnosticMessage: "Missing asset: \(assetName).")
             
         }
-
+        
+        // https
+        // github.com
         guard asset.downloadURL.scheme == "https", asset.downloadURL.host == "github.com" else {
             
             throw AppError(kind: .releaseUnavailable, userMessage: "The WebSnapshot release package URL is invalid.", diagnosticMessage: asset.name)
@@ -312,13 +318,16 @@ final class GitHubReleaseClient {
             
             let parts = link.split(separator: ";")
 
-            guard let address = parts.first, parts.dropFirst().contains(where: { $0.trimmingCharacters(in: .whitespacesAndNewlines) == #"rel="next""# }) else {
+            guard let address = parts.first, parts.dropFirst().contains(where: {
+                $0.trimmingCharacters(in: .whitespacesAndNewlines) == #"rel="next""# }) else {
                 
                 continue
             }
 
             let reference = address.trimmingCharacters(in: .whitespacesAndNewlines)
-
+            
+            // https
+            // api.github.com
             guard reference.hasPrefix("<"), reference.hasSuffix(">"), let url = URL(string: String(reference.dropFirst().dropLast())), url.scheme == "https", url.host == "api.github.com" else {
                 
                 throw AppError(kind: .releaseUnavailable, userMessage: "The GitHub release page URL is invalid.")
