@@ -17,7 +17,15 @@
       "layers" : [
         {
           "glass" : false,
-          "image-name" : "WebSnapshot.svg",
+          "image-name-specializations" : [
+            {
+              "value" : "WebSnapshot.png"
+            },
+            {
+              "appearance" : "dark",
+              "value" : "WebSnapshotDark.png"
+            }
+          ],
           "name" : "WebSnapshot"
         }
       ],
