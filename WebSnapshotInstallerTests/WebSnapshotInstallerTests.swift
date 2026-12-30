@@ -211,6 +211,282 @@ struct WebSnapshotInstallerTests {
         }
     }
 
+    @Test func selectsInstallerScreenWhenHomeCheckFindsNoInstallation() {
+        let installer = makeInstaller()
+
+        let phase = homePhase(afterChecking: installer)
+
+        guard case .ready(.installer) = phase else {
+            Issue.record("Expected the installer screen when WebSnapshot is missing.")
+            return
+        }
+    }
+
+    @Test func selectsUpdaterScreenWhenHomeCheckFindsInstallation() throws {
+        let installer = makeInstaller(systemInfo: try applicationInfo())
+
+        let phase = homePhase(afterChecking: installer)
+
+        guard case .ready(.updater) = phase else {
+            Issue.record("Expected the updater screen when WebSnapshot is installed.")
+            return
+        }
+    }
+
+    @Test func showsErrorWhenHomeInstallationCheckFails() {
+        let expectedError = AppError(kind: .permissionDenied, userMessage: "Could not access the Applications folder.")
+
+        let installer = ApplicationInstaller(fileAttributes: { _ in
+            throw expectedError
+        })
+
+        let phase = homePhase(afterChecking: installer)
+
+        guard case .failed(let error) = phase else {
+            Issue.record("Expected the home screen to show the installation check error.")
+            return
+        }
+
+        #expect(error == expectedError)
+    }
+
+    @Test func returnsExtractedApplicationURLFromReleaseArchive() async throws {
+        let data = try #require(Data(base64Encoded: "H4sIAAAAAAAAEytPTSrOSywozsgv0TXSM9Iz1E1MLErOMDPRzU1Mzi/WZ6ACMDAwMDA3NQXTBgYG6DQm29DYyMyMQcGUGpYTAqXFJYlFDAYG9LBrEIJyAvEfnpoUDJXXSywoICs9kB7/ZsYGRqPxPwpGwSgYBbQEAF4rKmwACAAA"))
+
+        let archiveURL = try writeExtractionArchive(data, named: "valid")
+
+        let applicationURL = try await ApplicationInstaller().extractApplication(from: archiveURL)
+
+        try #require(applicationURL.isFileURL)
+        try #require(applicationURL.lastPathComponent == "WebSnapshot.app")
+
+        let packageURL = applicationURL.deletingLastPathComponent()
+
+        let extractionDirectory = packageURL.deletingLastPathComponent()
+
+        #expect(packageURL.lastPathComponent == "websnapshot-2.2.1-aarch64-macos")
+        try #require(extractionDirectory.lastPathComponent.hasPrefix("WebSnapshotInstaller-Extraction-"))
+        try #require(extractionDirectory.deletingLastPathComponent().standardizedFileURL.path == FileManager.default.temporaryDirectory.standardizedFileURL.path)
+
+        let values = try applicationURL.resourceValues(forKeys: [.isDirectoryKey])
+
+        #expect(values.isDirectory == true)
+
+        print("Extraction test output directory: \(extractionDirectory.path)")
+        print("Extraction test application: \(applicationURL.path)")
+    }
+
+    @Test func reportsErrorForCorruptReleaseArchive() async throws {
+        let archiveURL = try writeExtractionArchive(Data([0x1f, 0x8b, 0x08]), named: "corrupt")
+
+        do {
+            _ = try await ApplicationInstaller().extractApplication(from: archiveURL)
+
+            Issue.record("Expected the corrupt release archive to fail extraction.")
+        } catch let error as AppError {
+            #expect(error.kind == .io)
+            #expect(error.diagnosticMessage.hasPrefix("tar exited with status "))
+
+            print("Extraction test error: \(error.diagnosticMessage)")
+        }
+    }
+
+    @Test func reportsErrorWhenReleaseArchiveDoesNotContainWebSnapshot() async throws {
+        let data = try #require(Data(base64Encoded: "H4sIAAAAAAAAEytPTSrOSywozsgv0TXSM9Iz1E1MLErOMDPRzU1Mzi/WZ6ACMDAwMDA3NQXTBgYG6DQm29DYyMyMQcGUGpYTAqXFJYlFDAYG9LBrEIJyAvHv4+ns6hfsSpEdoEg1MzHBHf+Gpmjxb2JkZs6gQJc4GeHxH5JaXKKQlllRUlqUyjXQjhkFo2AUjIJRQDcAABqLEqoACgAA"))
+
+        let archiveURL = try writeExtractionArchive(data, named: "missing-app")
+
+        do {
+            _ = try await ApplicationInstaller().extractApplication(from: archiveURL)
+
+            Issue.record("Expected the release archive without WebSnapshot.app to be rejected.")
+        } catch let error as AppError {
+            #expect(error.kind == .invalidPackage)
+            try #require(error.diagnosticMessage.hasSuffix("/websnapshot-2.2.1-aarch64-macos/WebSnapshot.app"))
+
+            let expectedApplicationURL = URL(fileURLWithPath: error.diagnosticMessage, isDirectory: true)
+
+            let extractionDirectory = expectedApplicationURL.deletingLastPathComponent().deletingLastPathComponent()
+
+            print("Extraction test output directory: \(extractionDirectory.path)")
+        }
+    }
+
+    @Test func rejectsApplicationWhenVersionDoesNotMatchRelease() throws {
+        
+        let directoryURL = try makePlacementDirectory()
+
+        let packageURL = try writeApplication(version: "2.2.1", in: directoryURL)
+
+        do {
+            _ = try ApplicationInstaller().verifiedApplication(at: packageURL, version: "2.3.0")
+
+            Issue.record("Expected a package with the wrong version to be rejected.")
+        } catch let error as AppError {
+            #expect(error.kind == .verificationFailed)
+        }
+    }
+
+    @Test func installsVerifiedApplicationAndPreservesExistingDestinationOnRetry() async throws {
+        
+        let directoryURL = try makePlacementDirectory()
+
+        let packageDirectoryURL = directoryURL.appendingPathComponent("Package", isDirectory: true)
+
+        let applicationsURL = directoryURL.appendingPathComponent("Applications", isDirectory: true)
+
+        try FileManager.default.createDirectory(at: applicationsURL, withIntermediateDirectories: false)
+
+        let installer = ApplicationInstaller()
+
+        let firstPackageURL = try writeApplication(version: "2.2.1", in: packageDirectoryURL)
+
+        let firstPackage = try installer.verifiedApplication(at: firstPackageURL, version: "2.2.1")
+
+        let placement = try await installer.placeApplication(firstPackage, in: applicationsURL, replacing: nil)
+
+        let applicationURL = applicationsURL.appendingPathComponent("WebSnapshot.app", isDirectory: true)
+
+        #expect(placement.application.url.path == applicationURL.path)
+        #expect(placement.backupURL == nil)
+
+        let laterPackageURL = try writeApplication(version: "2.3.0", in: packageDirectoryURL)
+
+        let laterPackage = try installer.verifiedApplication(at: laterPackageURL, version: "2.3.0")
+
+        do {
+            _ = try await installer.placeApplication(laterPackage, in: applicationsURL, replacing: nil)
+
+            Issue.record("Expected an install at an occupied location to fail.")
+        } catch let error as AppError {
+            #expect(error.kind == .io)
+        }
+
+        #expect(try installer.installedApplication(at: applicationURL)?.version == "2.2.1")
+    }
+
+    @Test func updatesVerifiedApplicationAndRetainsPreviousVersion() async throws {
+        
+        let directoryURL = try makePlacementDirectory()
+
+        let applicationsURL = directoryURL.appendingPathComponent("Applications", isDirectory: true)
+
+        let packageDirectoryURL = directoryURL.appendingPathComponent("Package", isDirectory: true)
+
+        let originalURL = try writeApplication(version: "2.2.1", in: applicationsURL)
+
+        let packageURL = try writeApplication(version: "2.3.0", in: packageDirectoryURL)
+
+        let installer = ApplicationInstaller(isApplicationRunning: { _ in false })
+
+        let installed = try installer.installedApplication(at: originalURL)
+
+        let original = try #require(installed)
+
+        let package = try installer.verifiedApplication(at: packageURL, version: "2.3.0")
+
+        let placement = try await installer.placeApplication(package, in: applicationsURL, replacing: original)
+
+        let backupURL = try #require(placement.backupURL)
+
+        #expect(placement.application.url.path == originalURL.path)
+        #expect(backupURL.deletingLastPathComponent().path == applicationsURL.path)
+        #expect(try installer.installedApplication(at: originalURL)?.version == "2.3.0")
+        #expect(try installer.installedApplication(at: backupURL)?.version == "2.2.1")
+    }
+
+    @Test func leavesRunningApplicationInPlace() async throws {
+        
+        let directoryURL = try makePlacementDirectory()
+
+        let applicationsURL = directoryURL.appendingPathComponent("Applications", isDirectory: true)
+
+        let packageDirectoryURL = directoryURL.appendingPathComponent("Package", isDirectory: true)
+
+        let originalURL = try writeApplication(version: "2.2.1", in: applicationsURL)
+
+        let packageURL = try writeApplication(version: "2.3.0", in: packageDirectoryURL)
+
+        let installer = ApplicationInstaller(isApplicationRunning: { _ in true })
+
+        let installed = try installer.installedApplication(at: originalURL)
+
+        let original = try #require(installed)
+
+        let package = try installer.verifiedApplication(at: packageURL, version: "2.3.0")
+
+        do {
+            _ = try await installer.placeApplication(package, in: applicationsURL, replacing: original)
+
+            Issue.record("Expected the running application to block the update.")
+        } catch let error as AppError {
+            #expect(error.isRetryable)
+        }
+
+        #expect(try installer.installedApplication(at: originalURL)?.version == "2.2.1")
+        #expect(try installer.installedApplication(at: packageURL)?.version == "2.3.0")
+    }
+
+    private func makePlacementDirectory() throws -> URL {
+        
+        let directoryURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("WebSnapshotInstaller-PlacementTest-\(UUID().uuidString)", isDirectory: true)
+
+        try FileManager.default.createDirectory(at: directoryURL, withIntermediateDirectories: false)
+
+        print("Placement test directory: \(directoryURL.path)")
+
+        return directoryURL
+    }
+
+    private func writeApplication(version: String, in directoryURL: URL) throws -> URL {
+        
+        let applicationURL = directoryURL.appendingPathComponent("WebSnapshot.app", isDirectory: true)
+
+        let contentsURL = applicationURL.appendingPathComponent("Contents", isDirectory: true)
+
+        try FileManager.default.createDirectory(at: contentsURL, withIntermediateDirectories: true)
+
+        let infoURL = contentsURL.appendingPathComponent("Info.plist", isDirectory: false)
+
+        try applicationInfo(version: version).write(to: infoURL, options: .withoutOverwriting)
+
+        return applicationURL
+    }
+
+    private func writeExtractionArchive(_ data: Data, named name: String) throws -> URL {
+        let directory = FileManager.default.temporaryDirectory
+
+        let fileName = "WebSnapshotInstaller-ExtractionTest-\(UUID().uuidString)-\(name).tar.gz"
+
+        let archiveURL = directory.appendingPathComponent(fileName, isDirectory: false)
+
+        try data.write(to: archiveURL, options: .withoutOverwriting)
+
+        print("Extraction test temporary directory: \(directory.path)")
+        print("Extraction test archive: \(archiveURL.path)")
+
+        return archiveURL
+    }
+
+    private func homePhase(afterChecking installer: ApplicationInstaller) -> HomeViewState.Phase {
+        let session = makeReleaseSession()
+
+        defer {
+            session.invalidateAndCancel()
+        }
+
+        let installationService = InstallationService(applicationInstaller: installer, githubReleaseClient: GitHubReleaseClient(session: session))
+
+        let service = HomeViewService(installationService: installationService)
+
+        let viewState = HomeViewState(service: service)
+
+        viewState.checkInstallationIfNeeded()
+
+        return viewState.phase
+    }
+
     private func makeDownloadAsset(version: String) throws -> GitHubReleaseClient.Asset {
         let name = "websnapshot-\(version)-aarch64-macos.tar.gz"
 
