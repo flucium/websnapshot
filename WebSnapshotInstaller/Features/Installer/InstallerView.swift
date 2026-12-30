@@ -1,17 +1,221 @@
 import SwiftUI
 
-struct HomeView: View {
+struct InstallerView: View {
+
+    @Environment(\.dismiss) private var dismiss
+
+    @StateObject private var viewState: InstallerViewState
+
+    init(service: InstallerViewService? = nil) {
+        _viewState = StateObject(wrappedValue: InstallerViewState(service: service))
+    }
+
     var body: some View {
-        VStack {
-            Image(systemName: "globe")
-                .imageScale(.large)
-                .foregroundStyle(.tint)
-            Text("Hello, world!")
+        
+        VStack(alignment: .leading, spacing: 16) {
+        
+            Text(viewState.title)
+                .font(.title2.bold())
+
+            stepContent
+
+            Spacer(minLength: 0)
+
+            Divider()
+
+            navigation
         }
-        .padding()
+        .padding(24)
+        .frame(minWidth: 560, minHeight: 400)
+    }
+
+    @ViewBuilder
+    private var stepContent: some View {
+        
+        switch viewState.step {
+        
+        // Welcome
+        case .welcome:
+            Text("Review the documents and choose where to install WebSnapshot.")
+        
+        // Docs
+        case .documents:
+            documents
+        
+        // Destination
+        //  System or UserHome directory
+        case .destination:
+        
+            Picker("Installation location", selection: $viewState.destination) {
+            
+                ForEach(InstallerViewState.Destination.allCases) {
+                    destination in
+                    
+                    Text(verbatim: destination.rawValue)
+                        .tag(destination)
+                
+                }
+            
+            }
+            .pickerStyle(.radioGroup)
+            .labelsHidden()
+        
+        // Confirm
+        case .confirmation:
+            
+            LabeledContent("Installation location") {
+            
+                Text(verbatim: viewState.destination.rawValue)
+                    .accessibilityIdentifier("installer-confirmation-location")
+                
+            }
+
+            switch viewState.releaseStatus {
+                
+            case .none:
+                ProgressView("Checking for the latest stable release…")
+                    .task {
+                        await viewState.loadRelease()
+                    }
+                
+            case .some(.success(let release)):
+                LabeledContent("Latest Stable Release", value: release.version)
+
+                Text(viewState.isPreview ? "Selecting Install runs the installation preview." : "Select the chosen Applications folder when asked for access.")
+                    .foregroundStyle(.secondary)
+                
+            case .some(.failure(let error)):
+                Text(error.userMessage)
+                    .foregroundStyle(.secondary)
+
+                Button("Try Again", action: viewState.retryRelease)
+            }
+
+            if let error = viewState.installationError {
+                Text(error.userMessage)
+                    .foregroundStyle(.secondary)
+            }
+        
+        // Install progress
+        case .installing:
+            
+            ProgressView(viewState.isPreview ? "Running the installation preview…" : viewState.progress?.rawValue ?? "Waiting for access to the Applications folder…")
+                .task {
+                    await viewState.performInstallation()
+                }
+        
+        // Completed
+        case .completed:
+            if let placement = viewState.placement {
+                LabeledContent("Installed version", value: placement.application.version)
+                
+                LabeledContent("Installation location", value: placement.application.url.path)
+                    .textSelection(.enabled)
+            } else {
+                LabeledContent("Selected location", value: viewState.destination.rawValue)
+            }
+            
+        }
+        
+    }
+    
+    // Docs view
+    private var documents: some View {
+        
+        VStack(alignment: .leading, spacing: 12) {
+            
+            Picker("Document", selection: $viewState.selectedDocument) {
+            
+                ForEach(InstallerViewService.Document.allCases) {
+                    document in
+                
+                    Text(document.title)
+                        .tag(document)
+                    
+                }
+                
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+
+            ScrollView {
+                
+                Group {
+                
+                    switch viewState.documents[viewState.selectedDocument] {
+                    
+                    case .some(.success(let text)):
+                        Text(verbatim: text)
+                            .font(.system(.body, design: .monospaced))
+                            .textSelection(.enabled)
+                            .accessibilityIdentifier("installer-document-\(viewState.selectedDocument.rawValue)")
+
+                    case .some(.failure(let error)):
+                        Text(error.userMessage)
+                            .foregroundStyle(.secondary)
+
+                    case .none:
+                        ProgressView()
+                    }
+                    
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(12)
+                
+            }
+            .background(Color.secondary.opacity(0.07), in: RoundedRectangle(cornerRadius: 8))
+            .layoutPriority(1)
+            
+        }
+        .task(id: viewState.selectedDocument) {
+            
+            viewState.loadDocument(viewState.selectedDocument)
+            
+        }
+    }
+
+    private var navigation: some View {
+        
+        HStack(spacing: 12) {
+        
+            switch viewState.step {
+            
+            case .welcome, .documents, .destination, .confirmation:
+            
+                Button("Cancel") {
+                    dismiss()
+                }
+                .keyboardShortcut(.cancelAction)
+
+                Spacer()
+
+                if viewState.step != .welcome {
+                    Button("Back", action: viewState.goBack)
+                }
+
+                Button(viewState.step == .confirmation ? "Install" : "Continue", action: viewState.advance)
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(viewState.step == .confirmation && !viewState.canInstall)
+
+            case .installing:
+                Spacer()
+
+            case .completed:
+                Spacer()
+
+                Button("Done") {
+                    dismiss()
+                }
+                .keyboardShortcut(.defaultAction)
+                
+            }
+        }
     }
 }
 
+// [Codex] DEBUG
+#if DEBUG
 #Preview {
-    HomeView()
+    InstallerView(service: .preview())
 }
+#endif
