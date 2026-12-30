@@ -5,6 +5,9 @@ import SwiftData
 
 @main
 struct WebSnapshotApp: App {
+    
+    @Environment(\.openURL) private var openURL
+    
     @NSApplicationDelegateAdaptor(WebSnapshotAppDelegate.self) private var appDelegate
 
     @AppStorage(LibraryDisplayKey.showLibraryHistory.rawValue) private var showLibraryHistory = false
@@ -14,6 +17,7 @@ struct WebSnapshotApp: App {
     @AppStorage(LibraryDisplayKey.showLibraryTags.rawValue) private var showLibraryTags = true
     
     @State private var pdfPreviewRequest: PDFPreviewRequest?
+    
     
     private enum LibraryDisplayKey: String, CaseIterable {
         case showLibraryHistory
@@ -126,6 +130,25 @@ private struct AppCommands: Commands {
                 if !appDelegate.showSettingsInExistingWindow() {
                     openWindow(value: MainWindowRequest.settings)
                 }
+            }
+        }
+        CommandGroup(after: .help){
+            Menu("Donation") {
+                Button("GitHub Sponsors"){
+                    if let url = URL(string: "https://github.com/sponsors/flucium"){
+                        openURL(url)
+                    }else{
+                        openURL(URL(string: "https://github.com/flucium/websnapshot")! )
+                    }
+                }
+                
+//                Button("Payment"){
+//                    if let url = URL(string: "https://www.flucium.net/payment"){
+//                        openURL(url)
+//                    }else{
+//                        openURL(URL(string: "https://www.flucium.net/404")! )
+//                    }
+//                }
             }
         }
         CommandGroup(after: .toolbar) {
