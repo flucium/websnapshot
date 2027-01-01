@@ -79,6 +79,13 @@ fastlane/test_output
 *.txt
 **/*.txt
 
+# Compress
+*.tar
+**/.tar
+*.tar.gz
+**/.tar.gz
+*.zip
+**/.zip
 
 # Other
 ARCHITECTURE.md
