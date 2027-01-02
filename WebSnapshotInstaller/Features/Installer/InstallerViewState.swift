@@ -46,6 +46,9 @@ final class InstallerViewState: ObservableObject {
 
     @Published var selectedDocument: InstallerViewService.Document = .termsOfUse
 
+    // GitHub Release
+    //  default: Stable
+    @Published private(set) var releaseType: GitHubReleaseClient.ReleaseType = .stable
 
     @Published private(set) var releaseStatus: Result<GitHubReleaseClient.Release, AppError>?
 
@@ -120,23 +123,40 @@ final class InstallerViewState: ObservableObject {
         }
     }
 
-    func loadRelease() async {
+    func selectReleaseType(_ type: GitHubReleaseClient.ReleaseType) {
         
-        guard step == .confirmation, releaseStatus == nil else {
+        guard step == .destination, type != releaseType else {
             return
         }
 
-        do {
-            let release = try await service.latestRelease()
+        releaseType = type
 
-            if !Task.isCancelled {
-                releaseStatus = .success(release)
-            }
-        } catch {
-            if !Task.isCancelled, let failure = AppError.presentable(error) {
-                releaseStatus = .failure(failure)
-            }
+        releaseStatus = nil
+    }
+
+    func loadRelease(type: GitHubReleaseClient.ReleaseType) async {
+        
+        guard !Task.isCancelled, step == .confirmation, type == releaseType, releaseStatus == nil else {
+            return
         }
+
+        let status: Result<GitHubReleaseClient.Release, AppError>
+
+        do {
+            status = .success(try await service.latestRelease(type: type))
+        } catch {
+            guard let failure = AppError.presentable(error) else {
+                return
+            }
+
+            status = .failure(failure)
+        }
+
+        guard !Task.isCancelled, step == .confirmation, type == releaseType, releaseStatus == nil else {
+            return
+        }
+
+        releaseStatus = status
     }
 
     func retryRelease() {
