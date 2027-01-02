@@ -105,7 +105,7 @@ final class ApplicationInstaller {
         }
     }
 
-    func installedApplication(at applicationURL: URL) throws -> InstalledApplication? {
+    func installedApplication(at applicationURL: URL, requireExecutable: Bool = false) throws -> InstalledApplication? {
         do {
             
             let attributes = try fileAttributes(applicationURL.path)
@@ -160,6 +160,22 @@ final class ApplicationInstaller {
         }
         
         // Return Installed Application
+        if requireExecutable {
+            let directory = contentsURL.appendingPathComponent("MacOS", isDirectory: true)
+
+            let executable = directory.appendingPathComponent("WebSnapshot", isDirectory: false)
+
+            guard info["CFBundleExecutable"] as? String == executable.lastPathComponent, isExtractedDirectory(directory),
+                  
+                  let attributes = try? fileAttributes(executable.path), attributes[.type] as? FileAttributeType == .typeRegular,
+                  
+                    let size = attributes[.size] as? NSNumber, size.int64Value > 0, FileManager.default.isExecutableFile(atPath: executable.path) else {
+                
+                throw AppError(kind: .invalidPackage, userMessage: "The WebSnapshot executable is missing or cannot be run.", diagnosticMessage: executable.path)
+                
+            }
+        }
+
         return InstalledApplication(url: applicationURL, bundleIdentifier: bundleIdentifier, version: version)
     }
 
@@ -268,7 +284,7 @@ final class ApplicationInstaller {
 
         guard applicationURL.lastPathComponent == Self.applicationName, isExtractedDirectory(applicationURL), isExtractedDirectory(contentsURL),
               let attributes = try? fileAttributes(infoURL.path), attributes[.type] as? FileAttributeType == .typeRegular,
-              let application = try installedApplication(at: applicationURL) else {
+              let application = try installedApplication(at: applicationURL, requireExecutable: true) else {
             
             throw AppError(kind: .invalidPackage, userMessage: "The WebSnapshot release does not contain a valid application bundle.", diagnosticMessage: applicationURL.path)
         }
