@@ -6,7 +6,11 @@ struct InstallerView: View {
 
     @StateObject private var viewState: InstallerViewState
 
-    init(service: InstallerViewService? = nil) {
+    private let onClose: ((Bool) -> Void)?
+
+    init(service: InstallerViewService? = nil, onClose: ((Bool) -> Void)? = nil) {
+        self.onClose = onClose
+
         _viewState = StateObject(wrappedValue: InstallerViewState(service: service))
     }
 
@@ -59,6 +63,8 @@ struct InstallerView: View {
             }
             .pickerStyle(.radioGroup)
             .labelsHidden()
+
+            releasePicker
         
         // Confirm
         case .confirmation:
@@ -70,16 +76,23 @@ struct InstallerView: View {
                 
             }
 
+            LabeledContent("Release type", value: viewState.releaseType == .stable ? "Stable" : "Prerelease")
+
             switch viewState.releaseStatus {
                 
             case .none:
-                ProgressView("Checking for the latest stable release…")
-                    .task {
-                        await viewState.loadRelease()
+                ProgressView("Checking for the latest release…")
+                    .task(id: viewState.releaseType) {
+                        [type = viewState.releaseType] in
+                        
+                        await viewState.loadRelease(type: type)
                     }
                 
             case .some(.success(let release)):
-                LabeledContent("Latest Stable Release", value: release.version)
+                LabeledContent("Install version") {
+                    Text(verbatim: release.version)
+                        .accessibilityIdentifier("installer-confirmation-version")
+                }
 
                 Text(viewState.isPreview ? "Selecting Install runs the installation preview." : "Select the chosen Applications folder when asked for access.")
                     .foregroundStyle(.secondary)
@@ -117,6 +130,26 @@ struct InstallerView: View {
             
         }
         
+    }
+
+    private var releasePicker: some View {
+        
+        let releaseType = Binding(get: {
+            viewState.releaseType
+        }, set: {
+            viewState.selectReleaseType($0)
+        })
+
+        return Picker("Release type", selection: releaseType) {
+            
+            Text("Stable")
+                .tag(GitHubReleaseClient.ReleaseType.stable)
+
+            Text("Prerelease")
+                .tag(GitHubReleaseClient.ReleaseType.prerelease)
+            
+        }
+        .pickerStyle(.segmented)
     }
     
     // Docs view
@@ -182,10 +215,8 @@ struct InstallerView: View {
             
             case .welcome, .documents, .destination, .confirmation:
             
-                Button("Cancel") {
-                    dismiss()
-                }
-                .keyboardShortcut(.cancelAction)
+                Button("Cancel", action: close)
+                    .keyboardShortcut(.cancelAction)
 
                 Spacer()
 
@@ -193,7 +224,7 @@ struct InstallerView: View {
                     Button("Back", action: viewState.goBack)
                 }
 
-                Button(viewState.step == .confirmation ? "Install" : "Continue", action: viewState.advance)
+                Button(viewState.step == .confirmation ? "Install" : "Next", action: viewState.advance)
                     .keyboardShortcut(.defaultAction)
                     .disabled(viewState.step == .confirmation && !viewState.canInstall)
 
@@ -203,12 +234,18 @@ struct InstallerView: View {
             case .completed:
                 Spacer()
 
-                Button("Done") {
-                    dismiss()
-                }
-                .keyboardShortcut(.defaultAction)
+                Button("Done", action: close)
+                    .keyboardShortcut(.defaultAction)
                 
             }
+        }
+    }
+
+    private func close() {
+        if let onClose {
+            onClose(viewState.step == .completed && !viewState.isPreview)
+        } else {
+            dismiss()
         }
     }
 }
