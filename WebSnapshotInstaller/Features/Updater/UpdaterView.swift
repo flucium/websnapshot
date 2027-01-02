@@ -7,7 +7,11 @@ struct UpdaterView: View {
 
     @StateObject private var viewState: UpdaterViewState
 
-    init(application: ApplicationInstaller.InstalledApplication, service: UpdaterViewService? = nil) {
+    private let onClose: ((Bool) -> Void)?
+
+    init(application: ApplicationInstaller.InstalledApplication, service: UpdaterViewService? = nil, onClose: ((Bool) -> Void)? = nil) {
+        
+        self.onClose = onClose
         
         _viewState = StateObject( wrappedValue: UpdaterViewState(application: application, service: service) )
         
@@ -173,10 +177,8 @@ struct UpdaterView: View {
             switch viewState.step {
                 
             case .overview:
-                Button("Close") {
-                    dismiss()
-                }
-                .keyboardShortcut(.cancelAction)
+                Button("Close", action: close)
+                    .keyboardShortcut(.cancelAction)
 
                 Spacer()
 
@@ -186,10 +188,8 @@ struct UpdaterView: View {
                 }
 
             case .confirmation:
-                Button("Cancel") {
-                    dismiss()
-                }
-                .keyboardShortcut(.cancelAction)
+                Button("Cancel", action: close)
+                    .keyboardShortcut(.cancelAction)
 
                 Spacer()
 
@@ -204,15 +204,21 @@ struct UpdaterView: View {
             case .completed:
                 Spacer()
 
-                Button("Done") {
-                    dismiss()
-                }
-                .keyboardShortcut(.defaultAction)
+                Button("Done", action: close)
+                    .keyboardShortcut(.defaultAction)
             
             }
         
         }
         
+    }
+
+    private func close() {
+        if let onClose {
+            onClose(viewState.step == .completed && !viewState.isPreview)
+        } else {
+            dismiss()
+        }
     }
 }
 
