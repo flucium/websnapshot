@@ -6,6 +6,39 @@ nonisolated struct SyncFileStore: Sendable {
 
     private static let versionLock = NSLock()
 
+    struct PendingDeletion: Codable, Equatable {
+        
+        let moveToTrash: Bool
+
+        let path: String
+        
+        let identity: String?
+
+        let contentHash: String?
+
+        static func decode(_ data: Data) throws -> [PendingDeletion] {
+            let decoder = JSONDecoder()
+
+            if let paths = try? decoder.decode([String].self, from: data) {
+                
+                return paths.map {
+                    PendingDeletion(moveToTrash: true, path: $0, identity: nil, contentHash: nil)
+                }
+                
+            }
+
+            return try decoder.decode([PendingDeletion].self, from: data)
+        }
+    }
+
+    struct PreservedFile: LocalizedError {
+        let path: String
+
+        var errorDescription: String? {
+            "The original PDF could not be verified. Nothing at “\(path)” was removed. Check the file in iCloud Drive."
+        }
+    }
+
     static var defaultCloudDriveURL: URL {
         let home = FileManager.default.homeDirectory(forUser: NSUserName()) ?? FileManager.default.homeDirectoryForCurrentUser
         
@@ -191,6 +224,64 @@ nonisolated struct SyncFileStore: Sendable {
     }
     
     
+    func pendingDeletion(_ url: URL, _ hash: String?, _ moveToTrash: Bool) throws -> PendingDeletion? {
+        
+        let path = try relativePath(url)
+
+        guard try Self.isPresent(url) else {
+            return nil
+        }
+
+        let identity = try fileIdentity(url, path)
+
+        let contentHash = try hash ?? Self.contentHash(url)
+
+        return PendingDeletion(moveToTrash: moveToTrash, path: path, identity: identity, contentHash: contentHash)
+    }
+
+    @MainActor
+    func delete(_ deletion: PendingDeletion, _ removeFile: ((URL) throws -> Void)?) throws {
+        
+        let url = try containedURL(deletion.path)
+
+        guard try Self.isPresent(url) else {
+            return
+        }
+
+        guard let identity = deletion.identity, let hash = deletion.contentHash, url.pathExtension.lowercased() == "pdf" else {
+            throw PreservedFile(path: deletion.path)
+        }
+
+        try Self.coordinatedWrite(url) {
+            file in
+
+            guard
+                file.standardizedFileURL == url.standardizedFileURL,
+                try fileIdentity(file, deletion.path) == identity,
+                try Self.hashContents(file) == hash,
+                try fileIdentity(file, deletion.path) == identity else {
+                
+                throw PreservedFile(path: deletion.path)
+                
+            }
+
+            if let removeFile {
+                
+                try removeFile(file)
+                
+            } else if deletion.moveToTrash {
+                
+                try FileIO.moveToTrash(file)
+                
+            } else {
+                
+                try FileIO.delete(file)
+            }
+        }
+    }
+
+ 
+
     func write(_ data: Data, _ fileName: String, _ id: UUID) throws -> (url: URL, hash: String) {
         let accessing = root.startAccessingSecurityScopedResource()
 
@@ -450,32 +541,7 @@ nonisolated struct SyncFileStore: Sendable {
         
         }
         
-        return try coordinatedRead(url) {
-            
-            source in
-            
-            let handle = try FileHandle(forReadingFrom: source)
-            
-            defer {
-                
-                try? handle.close()
-            
-            }
-            
-            var hash = SHA256()
-            
-            while let data = try handle.read( upToCount: 1_048_576), !data.isEmpty {
-                
-                hash.update( data: data)
-            
-            }
-            
-            return hash.finalize().map {
-                String(format: "%02x", $0)
-            }.joined()
-            
-        }
-        
+        return try coordinatedRead(url, hashContents)
     }
 
     static func isPresent(_ url: URL) throws -> Bool {
@@ -560,6 +626,47 @@ nonisolated struct SyncFileStore: Sendable {
         }
         
         return try result.get()
+    }
+    
+    private func fileIdentity(_ url: URL, _ path: String) throws -> String {
+        
+        let expected = root.resolvingSymlinksInPath().appendingPathComponent(path).standardizedFileURL
+
+        guard url.resolvingSymlinksInPath().standardizedFileURL == expected else {
+            throw PreservedFile(path: path)
+        }
+
+        let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
+
+        guard
+            attributes[.type] as? FileAttributeType == .typeRegular,
+            let device = attributes[.systemNumber] as? NSNumber,
+            let inode = attributes[.systemFileNumber] as? NSNumber,
+            let created = attributes[.creationDate] as? Date else {
+            
+            throw PreservedFile(path: path)
+        }
+
+        return "\(device):\(inode):\(created.timeIntervalSinceReferenceDate)"
+    }
+    
+    private static func hashContents(_ url: URL) throws -> String {
+        
+        let handle = try FileHandle(forReadingFrom: url)
+
+        defer {
+            try? handle.close()
+        }
+
+        var hash = SHA256()
+
+        while let data = try handle.read(upToCount: 1_048_576), !data.isEmpty {
+            hash.update(data: data)
+        }
+
+        return hash.finalize().map {
+            String(format: "%02x", $0)
+        }.joined()
     }
     
     private static func versionDirectoryContents(_ directory: URL) throws -> [URL] {
