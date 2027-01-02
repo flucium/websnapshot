@@ -636,6 +636,14 @@ enum LibrarySyncMigration {
         
         setting.storage = storage
         
+        if storage == .fixed, destination.path != setting.previousFixedStoragePath {
+            setting.cryptoLibraryID = nil
+
+            setting.cryptoKeyID = nil
+
+            setting.cryptoConfigurationRevision = nil
+        }
+
         setting.fixedStoragePath = storage == .fixed ? destination.path : setting.previousFixedStoragePath
         
         setting.fixedStorageBookmarkData = destinationBookmark ?? setting.previousFixedStorageBookmarkData
