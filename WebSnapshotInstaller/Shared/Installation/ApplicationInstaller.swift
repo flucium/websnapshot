@@ -263,8 +263,16 @@ final class ApplicationInstaller {
 
         let response = await panel.begin()
 
-        guard response == .OK, let selectedURL = panel.url else {
-            throw CancellationError()
+        if response == .cancel {
+            throw AppError(kind: .cancellation, userMessage: "Folder selection was canceled.")
+        }
+
+        guard response == .OK else {
+            throw AppError(kind: .system, userMessage: "The folder picker closed with an unexpected response (\(response.rawValue)).")
+        }
+
+        guard let selectedURL = panel.url else {
+            throw AppError(kind: .system, userMessage: "The folder picker did not return the selected folder.")
         }
 
         try Task.checkCancellation()
@@ -313,13 +321,15 @@ final class ApplicationInstaller {
             let stageError = errno
 
             guard stageError == EXDEV else {
-                throw placementError(stageError, at: stagingURL)
+                throw placementError(stageError, at: stagingURL, message: "WebSnapshot could not be moved to the staging location.")
             }
 
             do {
                 try await Self.copyApplication(from: package.url, to: stagingURL)
             } catch {
-                throw AppError(error)
+                let failure = AppError(error)
+
+                throw AppError(kind: failure.kind, userMessage: "WebSnapshot could not be copied to the staging location. \(failure.userMessage)", underlyingError: error)
             }
 
             try Task.checkCancellation()
@@ -330,7 +340,7 @@ final class ApplicationInstaller {
         let flags = previous == nil ? UInt32(RENAME_EXCL) : UInt32(RENAME_SWAP)
 
         if renamex_np(stagingURL.path, applicationURL.path, flags) != 0 {
-            throw placementError(errno, at: applicationURL)
+            throw placementError(errno, at: applicationURL, message: "WebSnapshot could not be moved to its final location.")
         }
 
         let application = InstalledApplication(url: applicationURL, bundleIdentifier: package.bundleIdentifier, version: package.version)
@@ -340,20 +350,23 @@ final class ApplicationInstaller {
 
 
 
-    private func placementError(_ code: Int32, at url: URL) -> AppError {
+    private func placementError(_ code: Int32, at url: URL, message: String) -> AppError {
         
         let error = NSError(domain: NSPOSIXErrorDomain, code: Int(code))
 
         switch code {
             
-        case EACCES, EPERM, EROFS:
-            return AppError(kind: .permissionDenied, userMessage: "WebSnapshot Installer needs permission to write to this Applications folder.", diagnosticMessage: url.path, underlyingError: error)
+        case EACCES, EPERM:
+            return AppError(kind: .permissionDenied, userMessage: "\(message) Write access was denied.", diagnosticMessage: url.path, underlyingError: error)
+
+        case EROFS:
+            return AppError(kind: .permissionDenied, userMessage: "\(message) The file system is read-only.", diagnosticMessage: url.path, underlyingError: error)
             
         case EEXIST, ENOTEMPTY:
-            return AppError(kind: .io, userMessage: "The installation location is already in use.", diagnosticMessage: url.path, underlyingError: error)
+            return AppError(kind: .io, userMessage: "\(message) The location is already in use.", diagnosticMessage: url.path, underlyingError: error)
             
         default:
-            return AppError(kind: .io, userMessage: "WebSnapshot could not be placed in the selected Applications folder.", diagnosticMessage: url.path, underlyingError: error)
+            return AppError(kind: .io, userMessage: message, diagnosticMessage: url.path, underlyingError: error)
         }
     }
 
