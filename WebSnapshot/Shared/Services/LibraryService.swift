@@ -225,15 +225,23 @@ enum LibraryService {
             }
         }
 
+        if source.pathExtension.lowercased() == PDFCryptor.encryptedFileExtension {
+            
+            guard let settings, settings.storage == .fixed, !settings.syncEnabled else {
+            
+                throw AppError.error("Choose the local Fixed folder with the original encryption settings before importing encrypted PDFs.")
+                
+            }
+
+            return try await recoverPDF(source, context, settings, librarySyncService, importAccessID)
+        }
+
         let destination = try importDestination(source, targetDirectory, settings, librarySyncService)
 
         if let settings, settings.encryptionEnabled {
 
             let data = try await Task.detached(priority: .userInitiated) {
-
-                try validatePDFImport(source)
-
-                return try readPDFForSync(source)
+                try readForEncryption(source)
             }.value
 
             try Task.checkCancellation()
@@ -569,7 +577,7 @@ enum LibraryService {
             return
         }
 
-        let paths = try JSONDecoder().decode([String].self, from: data)
+        let deletions = try SyncFileStore.PendingDeletion.decode(data)
 
         let accessing = root.startAccessingSecurityScopedResource()
 
@@ -579,52 +587,32 @@ enum LibraryService {
             }
         }
 
-        var remaining: [String] = []
+        var remaining: [SyncFileStore.PendingDeletion] = []
 
         var firstError: Error?
 
         let files = SyncFileStore(root: root)
 
         SyncFileStore.withVersionLock {
-            var removed: Set<URL> = []
-
-            for path in paths {
+            for deletion in deletions {
                 do {
                     
-                    for url in try files.deletionURLs(path) where !removed.contains(url) {
+                    try files.delete(deletion, removeFile)
                     
-                        if let removeFile {
-                            
-                            try removeFile(url)
-                            
-                        } else if try SyncFileStore.isPresent(url) {
-                        
-                            if storageSettings.moveDeletedFilesToTrash {
-                            
-                                try SyncFileStore.coordinatedWrite(url) {
-                                
-                                    if FileIO.exists($0) {
-                                        try FileIO.moveToTrash($0)
-                                    }
-                                    
-                                }
-                                
-                            } else {
-                                try SyncFileStore.remove(url)
-                            }
-                        }
-
-                        removed.insert(url)
-                    }
+                } catch let error as SyncFileStore.PreservedFile {
+                    
+                    firstError = firstError ?? error
+                    
                 } catch {
-                    remaining.append(path)
+                    remaining.append(deletion)
+                    
                     firstError = firstError ?? error
                 }
             }
         }
 
-        if remaining != paths {
-            
+        if remaining.isEmpty || remaining != deletions {
+
             storageSettings.pendingSyncDeletions = remaining.isEmpty ? nil : try JSONEncoder().encode(remaining)
             
             try context.save()
@@ -762,10 +750,132 @@ enum LibraryService {
         
     }
 
-    private nonisolated static func validatePDFImport(_ source: URL) throws {
-        guard isImportablePDF(source) else {
-            throw AppError.invalidFileType("Choose a valid PDF file to import.")
+    private static func recoverPDF(_ source: URL, _ context: ModelContext, _ settings: StorageSettings, _ sync: LibrarySyncService, _ importAccessID: UUID?) async throws -> URL {
+     
+        let accessID = sync.crypto.accessID
+
+        let (data, fingerprint) = try await Task.detached(priority: .userInitiated) {
+        
+            try SyncFileStore.coordinatedRead(source) {
+                url in
+
+                let fingerprint = try PDFContentService.fingerprint(url)
+
+                let data = try readLimitedPDF(url, WSPDFService.maximumPDFSize + 176)
+
+                return (data, fingerprint)
+            }
+            
+        }.value
+
+        try Task.checkCancellation()
+
+        let (header, directory) = try await sync.crypto.verifyForRecovery(data, settings, sync, importAccessID) {
+            retry in
+
+            try PDFPasswordPrompt.open.request(source.lastPathComponent, retry: retry)
         }
+
+        try Task.checkCancellation()
+
+        guard sync.crypto.accessID == accessID, settings.modelContext === context, !settings.isDeleted, try PDFContentService.fingerprint(source) == fingerprint else {
+            
+            throw CryptoConfigurationFileError.changed
+            
+        }
+
+        let accessing = directory.startAccessingSecurityScopedResource()
+
+        defer {
+            if accessing {
+                directory.stopAccessingSecurityScopedResource()
+            }
+        }
+
+        try sync.fixedStorageOwnership.requireOwnership(of: directory)
+
+        let records = try context.fetch(FetchDescriptor<PDFFile>())
+
+        guard !records.contains(where: { $0.libraryID == header.fileID }) else {
+            throw AppError.error("This encrypted PDF is already in the Library.")
+        }
+
+        func register(_ url: URL) throws {
+          
+            try update(context, "The encrypted PDF could not be recovered.") {
+                
+                try PDFFileService.register(context, url, nil, nil, allowsReplacingExisting: false, fileID: header.fileID, contentID: header.contentID)
+
+                return true
+            }
+            
+        }
+
+        if source.deletingLastPathComponent().resolvingSymlinksInPath().standardizedFileURL == directory.resolvingSymlinksInPath().standardizedFileURL {
+            
+            try register(source)
+
+            return source
+        }
+
+        return try PDFFileStore.save(data, PDFCryptor.encryptedFileName(for: header.fileID), in: directory, register: register)
+    }
+
+    nonisolated static func readForEncryption(_ source: URL) throws -> Data {
+        
+        try SyncFileStore.coordinatedRead(source) {
+            url in
+
+            let data = try readLimitedPDF(url, WSPDFService.maximumPDFSize)
+
+            guard url.pathExtension.lowercased() == "pdf", let document = PDFDocument(data: data), document.pageCount > 0 || document.isLocked else {
+        
+                throw AppError.invalidFileType("Choose a valid PDF file to import.")
+                
+            }
+
+            return data
+        }
+        
+    }
+
+    private nonisolated static func readLimitedPDF(_ url: URL, _ maximumSize: Int) throws -> Data {
+        
+        let values = try url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey, .isSymbolicLinkKey])
+
+        guard values.isRegularFile == true, values.isSymbolicLink == false, let size = values.fileSize else{
+            
+            throw AppError.invalidFileType("Choose a regular PDF file.")
+            
+        }
+
+        guard size <= maximumSize else {
+            throw CocoaError(.fileReadTooLarge)
+        }
+
+        let handle = try FileHandle(forReadingFrom: url)
+
+        defer {
+            try? handle.close()
+        }
+
+        guard let data = try handle.read(upToCount: size + 1), data.count == size else {
+            
+            throw CocoaError(.fileReadCorruptFile)
+            
+        }
+
+        return data
+    }
+
+    private nonisolated static func validatePDFImport(_ source: URL) throws {
+        
+        guard isImportablePDF(source) else {
+        
+            throw AppError.invalidFileType("Choose a valid PDF file to import.")
+            
+        }
+        
     }
 
      private static func saveSyncedPDF(_ data: Data, _ fileName: String, _ context: ModelContext, _ setting: StorageSettings, _ root: URL, sourceURL: URL? = nil, displayFileName: String? = nil) throws -> URL {
@@ -824,31 +934,73 @@ enum LibraryService {
          
          let files = SyncFileStore(root: root)
          
-         var paths = Set(try setting.pendingSyncDeletions.map {
-             try JSONDecoder().decode([String].self, from: $0)
-         } ?? [])
+         let accessing = root.startAccessingSecurityScopedResource()
 
-         try update(context, "The PDF could not be removed from the library.") {
+         defer {
+             if accessing {
+                 root.stopAccessingSecurityScopedResource()
+             }
+         }
+
+         var deletions = try setting.pendingSyncDeletions.map(SyncFileStore.PendingDeletion.decode) ?? []
+
+         var queued = Set(deletions.map(\.path))
+
+         try SyncFileStore.withVersionLock {
+             var targets: Set<String> = []
+
+             var hashes: [String: String] = [:]
+
+             var versions: Set<String> = []
+
              for pdfFile in pdfFiles {
-                 
                  let path = try pdfFile.syncRelativePath ?? files.relativePath(pdfFile.url)
-                 
+
                  _ = try files.fileURL(path)
 
-                 paths.insert(path)
+                 let resolved = try? files.relativePath(pdfFile.resolveURL())
 
-                 if let url = try? pdfFile.resolveURL(), let resolvedPath = try? files.relativePath(url) {
-                     paths.insert(resolvedPath)
+                 let target = resolved ?? path
+
+                 targets.insert(target)
+
+                 if let hash = pdfFile.syncContentHash {
+                     hashes[target] = hash
                  }
 
                  if let id = pdfFile.libraryID {
-                     paths.insert(SyncFileStore.versionDirectory(id))
+                     versions.insert(SyncFileStore.versionDirectory(id))
                  }
              }
 
+             for version in versions {
+                 
+                 for url in try files.deletionURLs(version) {
+                 
+                     let path = try files.relativePath(url)
+
+                     if targets.insert(path).inserted {
+                         hashes[path] = url.deletingLastPathComponent().lastPathComponent
+                     }
+                     
+                 }
+                 
+             }
+
+             for path in targets.sorted() where queued.insert(path).inserted {
+                 let url = try files.fileURL(path)
+
+                 if let deletion = try files.pendingDeletion(url, hashes[path], setting.moveDeletedFilesToTrash) {
+                     
+                     deletions.append(deletion)
+                 }
+             }
+         }
+
+         try update(context, "The PDF could not be removed from the library.") {
              try LibrarySyncRepository.remove(pdfFiles, context, setting)
 
-             setting.pendingSyncDeletions = paths.isEmpty ? nil : try JSONEncoder().encode(paths.sorted())
+             setting.pendingSyncDeletions = deletions.isEmpty ? nil : try JSONEncoder().encode(deletions)
 
              return !pdfFiles.isEmpty
          }
