@@ -118,11 +118,15 @@ final class LibraryContentService: ObservableObject {
 
             let remaining = try modelContext.fetch(FetchDescriptor<PDFFile>())
 
-            let refreshedCount = remaining.filter {
+            let searchable = remaining.filter {
+                !$0.isEncrypted
+            }
+
+            let refreshedCount = searchable.filter {
                 $0.searchableText != nil
             }.count
 
-            self.state.cacheRefreshResult = LibraryContentState.CacheRefreshResult(refreshedCount: refreshedCount, removedCount: removedCount + afterIndexing.count - remaining.count, unavailableCount: remaining.count - refreshedCount)
+            self.state.cacheRefreshResult = LibraryContentState.CacheRefreshResult(refreshedCount: refreshedCount, removedCount: removedCount + afterIndexing.count - remaining.count, unavailableCount: searchable.count - refreshedCount)
         }
 
         cacheRefreshTask = task
