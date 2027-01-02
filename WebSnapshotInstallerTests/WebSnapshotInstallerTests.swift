@@ -96,7 +96,7 @@ struct WebSnapshotInstallerTests {
         }
     }
 
-    @Test func retrievesStableReleaseByDefault() async throws {
+    @Test func selectsHighestInstallableStableVersionByDefault() async throws {
         let session = makeReleaseSession()
 
         defer {
@@ -112,7 +112,7 @@ struct WebSnapshotInstallerTests {
         #expect(release.asset.name == "websnapshot-2.2.1-aarch64-macos.tar.gz")
     }
 
-    @Test func selectsNewestPublishedPrereleaseAcrossPages() async throws {
+    @Test func selectsHighestInstallablePrereleaseVersionAcrossPages() async throws {
         let session = makeReleaseSession()
 
         defer {
@@ -123,9 +123,28 @@ struct WebSnapshotInstallerTests {
 
         let release = try await client.latestRelease(type: .prerelease)
 
-        #expect(release.tagName == "v2.3.0")
-        #expect(release.version == "2.3.0")
-        #expect(release.asset.name == "websnapshot-2.3.0-aarch64-macos.tar.gz")
+        #expect(release.tagName == "v2.10.0")
+        #expect(release.version == "2.10.0")
+        #expect(release.asset.name == "websnapshot-2.10.0-aarch64-macos.tar.gz")
+    }
+
+    @Test func reportsMissingStablePackageWhenOnlyPrereleaseIsInstallable() async throws {
+        let session = makeReleaseSession(using: PrereleaseOnlyURLProtocol.self)
+
+        defer {
+            session.invalidateAndCancel()
+        }
+
+        let client = GitHubReleaseClient(session: session)
+
+        do {
+            _ = try await client.latestRelease(type: .stable)
+
+            Issue.record("Expected an unavailable stable release.")
+        } catch let error as AppError {
+            #expect(error.kind == .releaseUnavailable)
+            #expect(error.userMessage.contains("stable release"))
+        }
     }
 
     @Test func reportsUpdateWhenReleaseIsNewer() async throws {
@@ -539,10 +558,10 @@ struct WebSnapshotInstallerTests {
         return try await service.isUpdateAvailable(type: type)
     }
 
-    private func makeReleaseSession() -> URLSession {
+    private func makeReleaseSession(using protocolClass: URLProtocol.Type = GitHubReleaseURLProtocol.self) -> URLSession {
         let configuration = URLSessionConfiguration.ephemeral
 
-        configuration.protocolClasses = [GitHubReleaseURLProtocol.self]
+        configuration.protocolClasses = [protocolClass]
 
         return URLSession(configuration: configuration)
     }
@@ -595,7 +614,7 @@ struct WebSnapshotInstallerTests {
     }
 }
 
-private nonisolated final class GitHubReleaseURLProtocol: URLProtocol, @unchecked Sendable {
+private nonisolated class GitHubReleaseURLProtocol: URLProtocol, @unchecked Sendable {
 
     static let archiveData = Data([0x1f, 0x8b, 0x00, 0xff])
 
@@ -636,7 +655,7 @@ private nonisolated final class GitHubReleaseURLProtocol: URLProtocol, @unchecke
 
     override func stopLoading() {}
 
-    private static func responseFixture(for url: URL) throws -> (statusCode: Int, headers: [String: String], data: Data) {
+    private class func responseFixture(for url: URL) throws -> (statusCode: Int, headers: [String: String], data: Data) {
         if let release = fixture(for: url) {
             var headers = ["Content-Type": "application/json"]
 
@@ -657,19 +676,18 @@ private nonisolated final class GitHubReleaseURLProtocol: URLProtocol, @unchecke
         }
     }
 
-    private static func fixture(for url: URL) -> (body: Any, link: String?)? {
+    class func fixture(for url: URL) -> (body: Any, link: String?)? {
         guard url.scheme == "https", url.host == "api.github.com" else {
             return nil
         }
 
         switch url.path {
-        case "/repos/flucium/websnapshot/releases/latest":
-            return (release(tagName: "v2.2.1", publishedAt: "2026-05-18T12:00:00Z", prerelease: false), nil)
-
         case "/repos/flucium/websnapshot/releases":
             let releases = [
-                release(tagName: "v3.0.0", publishedAt: "2026-05-20T12:00:00Z", prerelease: true),
-                release(tagName: "v3.1.0", publishedAt: "2026-06-01T12:00:00Z", prerelease: false)
+                release(tagName: "v3.1.0", publishedAt: "2026-06-01T12:00:00Z", prerelease: false, hasPackage: false),
+                release(tagName: "v3.0.0", publishedAt: "2026-05-31T12:00:00Z", prerelease: true, hasPackage: false),
+                release(tagName: "v2.9.0", publishedAt: "2026-05-25T12:00:00Z", prerelease: true),
+                release(tagName: "v2.2.0", publishedAt: "2026-05-24T12:00:00Z", prerelease: false)
             ]
 
             return (releases, "<\(secondPageURL)>; rel=\"next\"")
@@ -680,8 +698,9 @@ private nonisolated final class GitHubReleaseURLProtocol: URLProtocol, @unchecke
             }
 
             let releases = [
-                release(tagName: "v2.4.0", publishedAt: "2026-05-23T12:00:00Z", prerelease: true),
-                release(tagName: "v2.3.0", publishedAt: "2026-05-25T12:00:00Z", prerelease: true),
+                release(tagName: "v2.10.0", publishedAt: "2026-05-23T12:00:00Z", prerelease: true),
+                release(tagName: "v2.2.1", publishedAt: "2026-05-18T12:00:00Z", prerelease: false),
+                release(tagName: "v4.0.0-beta", publishedAt: "2026-05-17T12:00:00Z", prerelease: true),
                 release(tagName: "v3.2.0", publishedAt: "2026-06-02T12:00:00Z", prerelease: true, draft: true)
             ]
 
@@ -692,7 +711,7 @@ private nonisolated final class GitHubReleaseURLProtocol: URLProtocol, @unchecke
         }
     }
 
-    private static func release(tagName: String, publishedAt: String, prerelease: Bool, draft: Bool = false) -> [String: Any] {
+    static func release(tagName: String, publishedAt: String, prerelease: Bool, draft: Bool = false, hasPackage: Bool = true) -> [String: Any] {
         let assetName = "websnapshot-\(tagName.dropFirst())-aarch64-macos.tar.gz"
 
         return [
@@ -700,12 +719,24 @@ private nonisolated final class GitHubReleaseURLProtocol: URLProtocol, @unchecke
             "published_at": publishedAt,
             "prerelease": prerelease,
             "draft": draft,
-            "assets": [
+            "assets": hasPackage ? [
                 [
                     "name": assetName,
                     "browser_download_url": "https://github.com/flucium/websnapshot/releases/download/\(tagName)/\(assetName)"
                 ]
-            ]
+            ] : []
         ]
+    }
+}
+
+private nonisolated final class PrereleaseOnlyURLProtocol: GitHubReleaseURLProtocol, @unchecked Sendable {
+
+    override class func fixture(for url: URL) -> (body: Any, link: String?)? {
+        let releases = [
+            release(tagName: "v2.1.1", publishedAt: "2026-05-18T12:00:00Z", prerelease: false, hasPackage: false),
+            release(tagName: "v2.2.0", publishedAt: "2026-05-20T12:00:00Z", prerelease: true)
+        ]
+
+        return (releases, nil)
     }
 }
