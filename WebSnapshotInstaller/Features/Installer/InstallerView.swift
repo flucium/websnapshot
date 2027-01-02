@@ -94,8 +94,10 @@ struct InstallerView: View {
                         .accessibilityIdentifier("installer-confirmation-version")
                 }
 
-                Text(viewState.isPreview ? "Selecting Install runs the installation preview." : "Select the chosen Applications folder when asked for access.")
-                    .foregroundStyle(.secondary)
+                if viewState.installationError == nil {
+                    Text(viewState.isPreview ? "Selecting Install runs the installation preview." : "Select the chosen Applications folder when asked for access.")
+                        .foregroundStyle(.secondary)
+                }
                 
             case .some(.failure(let error)):
                 Text(error.userMessage)
@@ -105,8 +107,17 @@ struct InstallerView: View {
             }
 
             if let error = viewState.installationError {
-                Text(error.userMessage)
-                    .foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(error.userMessage)
+                        .fontWeight(.medium)
+
+                    Text(verbatim: viewState.installationErrorDetails(for: error))
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
+                .accessibilityIdentifier("installer-confirmation-error")
             }
         
         // Install progress
