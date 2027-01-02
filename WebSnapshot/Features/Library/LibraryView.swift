@@ -341,7 +341,11 @@ struct LibraryView:View {
                 SnapshotHistoryView(snapshotHistoryViewState, .sidebar) {
                     pdfFile in
 
-                    libraryViewState.selectSnapshotVersion(pdfFile)
+                    let versions = snapshotHistoryViewState.versions.map(\.pdfFile)
+
+                    let title = SnapshotHistoryService.displayFileName(versions, libraryViewState.fileURL) ?? pdfFile.url.lastPathComponent
+
+                    libraryViewState.selectSnapshotVersion(pdfFile, matchesFilters: matchesLibraryFilters(pdfFile, title))
                 }
                 
                 
