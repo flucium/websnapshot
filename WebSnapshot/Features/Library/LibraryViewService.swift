@@ -2,6 +2,7 @@ import Foundation
 import SwiftData
 import AppKit
 import Translation
+import WebSnapshotCrypto
 
 @MainActor
 final class LibraryViewService {
@@ -868,6 +869,10 @@ final class LibraryViewService {
 
         let keys: Set<URLResourceKey> = [.isDirectoryKey, .isRegularFileKey, .isSymbolicLinkKey]
 
+        let selectedFiles = Set(selectedURLs.map {
+            $0.standardizedFileURL.path
+        })
+
         var pendingURLs = Array(selectedURLs.reversed())
 
         var visitedPaths: Set<String> = []
@@ -893,7 +898,8 @@ final class LibraryViewService {
 
                     pendingURLs.append(contentsOf: children.reversed())
                     
-                } else if values.isRegularFile == true, url.pathExtension.lowercased() == "pdf" {
+                } else if values.isRegularFile == true,url.pathExtension.lowercased() == "pdf" || (url.pathExtension.lowercased() == PDFCryptor.encryptedFileExtension && selectedFiles.contains(url.standardizedFileURL.path)) {
+                    
                     sourceURLs.append(url)
                 }
             } catch {
