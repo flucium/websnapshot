@@ -422,6 +422,18 @@ final class LibraryCryptoService: ObservableObject {
         return (encrypted, header.contentID, directory)
     }
 
+    func verifyForRecovery(_ data: Data, _ settings: StorageSettings, _ sync: LibrarySyncService, _ importAccessID: UUID?, requestPassword: (Bool) throws -> String) async throws -> (WSPDFHeader, URL){
+        
+        try await withPDFSession(settings, sync, requestPassword, reason: "Recover encrypted PDFs", importAccessID: importAccessID) {
+            active in
+
+            _ = try await active.decryptWSPDF(data)
+
+            return try WSPDFService.unverifiedHeader(from: data)
+            
+        }
+    }
+
     func decrypt(_ pdfFile: PDFFile, _ settings: StorageSettings, _ sync: LibrarySyncService, requestPassword: (Bool) throws -> String) async throws -> (data: Data, url: URL, fingerprint: String) {
        
         guard let fileID = pdfFile.libraryID, let contentID = pdfFile.encryptedContentID else {
