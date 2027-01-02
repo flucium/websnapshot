@@ -327,6 +327,22 @@ struct WebSnapshotInstallerTests {
         }
     }
 
+    @Test func rejectsMissingAndNonExecutableApplicationFiles() throws {
+        let directory = try makePlacementDirectory()
+
+        let installer = ApplicationInstaller()
+
+        for permissions in [nil, 0o644] as [Int?] {
+            let package = directory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+
+            let url = try writeApplication(version: "2.3.0", in: package, permissions: permissions)
+
+            #expect(throws: AppError.self) {
+                try installer.verifiedApplication(at: url, version: "2.3.0")
+            }
+        }
+    }
+
     @Test func installsVerifiedApplicationAndPreservesExistingDestinationOnRetry() async throws {
         
         let directoryURL = try makePlacementDirectory()
@@ -439,7 +455,7 @@ struct WebSnapshotInstallerTests {
         return directoryURL
     }
 
-    private func writeApplication(version: String, in directoryURL: URL) throws -> URL {
+    private func writeApplication(version: String, in directoryURL: URL, permissions: Int? = 0o755) throws -> URL {
         
         let applicationURL = directoryURL.appendingPathComponent("WebSnapshot.app", isDirectory: true)
 
@@ -450,6 +466,16 @@ struct WebSnapshotInstallerTests {
         let infoURL = contentsURL.appendingPathComponent("Info.plist", isDirectory: false)
 
         try applicationInfo(version: version).write(to: infoURL, options: .withoutOverwriting)
+
+        if let permissions {
+            let directory = contentsURL.appendingPathComponent("MacOS", isDirectory: true)
+
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+
+            let executable = directory.appendingPathComponent("WebSnapshot")
+
+            try #require(FileManager.default.createFile(atPath: executable.path, contents: Data("fixture".utf8), attributes: [.posixPermissions: permissions]))
+        }
 
         return applicationURL
     }
@@ -551,7 +577,7 @@ struct WebSnapshotInstallerTests {
     }
 
     private func applicationInfo(bundleIdentifier: String = "flucium.WebSnapshot", version: String? = "2.2.1") throws -> Data {
-        var info = ["CFBundleIdentifier": bundleIdentifier]
+        var info = ["CFBundleIdentifier": bundleIdentifier, "CFBundleExecutable": "WebSnapshot"]
 
         info["CFBundleShortVersionString"] = version
 
