@@ -346,15 +346,58 @@ struct WebSnapshotInstallerTests {
         }
     }
 
+    @Test func acceptsApplicationWithOwnerExecutePermission() throws {
+        let directory = try makePlacementDirectory()
+
+        let url = try writeApplication(version: "2.3.0", in: directory, permissions: 0o755)
+
+        let installer = ApplicationInstaller()
+
+        let application = try installer.verifiedApplication(at: url, version: "2.3.0")
+
+        #expect(application.url == url)
+    }
+
     @Test func rejectsMissingAndNonExecutableApplicationFiles() throws {
         let directory = try makePlacementDirectory()
 
         let installer = ApplicationInstaller()
 
-        for permissions in [nil, 0o644] as [Int?] {
+        for permissions in [nil, 0o644, 0o655] as [Int?] {
             let package = directory.appendingPathComponent(UUID().uuidString, isDirectory: true)
 
             let url = try writeApplication(version: "2.3.0", in: package, permissions: permissions)
+
+            #expect(throws: AppError.self) {
+                try installer.verifiedApplication(at: url, version: "2.3.0")
+            }
+        }
+    }
+
+    @Test func rejectsInvalidExecutableAttributes() throws {
+        let directory = try makePlacementDirectory()
+
+        let url = try writeApplication(version: "2.3.0", in: directory)
+
+        let executable = url.appendingPathComponent("Contents/MacOS/WebSnapshot", isDirectory: false)
+
+        let invalidAttributes: [(FileAttributeKey, Any?)] = [
+            (.size, NSNumber(value: 0)),
+            (.type, FileAttributeType.typeSymbolicLink),
+            (.posixPermissions, nil),
+            (.posixPermissions, NSNumber(value: 0o644))
+        ]
+
+        for (key, value) in invalidAttributes {
+            let installer = ApplicationInstaller(fileAttributes: { path in
+                var attributes = try FileManager.default.attributesOfItem(atPath: path)
+
+                if path == executable.path {
+                    attributes[key] = value
+                }
+
+                return attributes
+            })
 
             #expect(throws: AppError.self) {
                 try installer.verifiedApplication(at: url, version: "2.3.0")
