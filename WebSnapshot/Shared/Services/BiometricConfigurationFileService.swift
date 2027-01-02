@@ -167,7 +167,7 @@ struct BiometricConfigurationFileService {
 
     private func read(_ url: URL, size: Int) throws -> BiometricConfiguration {
         
-        guard size > 0, size <= 16 * 1024 else {
+        guard size > 0, size <= 32 * 1024 else {
             throw CryptoError.invalidBiometricConfiguration
         }
 
