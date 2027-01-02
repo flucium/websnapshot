@@ -31,9 +31,14 @@ func directoryPanel(_ directoryURL: URL?, _ title: String = "Choose Storage Fold
 
 @MainActor
 func importPDFsPanel() -> [URL]? {
+    
     let panel = NSOpenPanel()
-
-    panel.allowedContentTypes = [.pdf]
+    
+    if let encryptedPDF = UTType(filenameExtension: "wspdf") {
+        panel.allowedContentTypes = [.pdf, encryptedPDF]
+    } else {
+        panel.allowedContentTypes = [.pdf]
+    }
     
     // File
     panel.canChooseFiles = true
@@ -48,7 +53,7 @@ func importPDFsPanel() -> [URL]? {
     
     panel.prompt = "Import"
     
-    panel.message = "Select PDFs or folders. PDFs in subfolders will also be imported."
+    panel.message = "Select PDFs or folders. PDFs in subfolders will also be imported. To recover encrypted PDFs, select the .wspdf files directly."
 
     return panel.runModal() == .OK ? panel.urls : nil
 }
