@@ -136,7 +136,7 @@ struct SettingsEncryptionView: View {
                 }
                 .disabled(busy)
 
-                Text("Keep a backup of Crypto/CryptoConfiguration.json and your password to recover encrypted PDFs.")
+                Text("Keep a backup of Crypto/CryptoConfiguration.json and your password. To recover PDFs, choose the original Fixed folder with its configuration, then select the .wspdf files in Library → Import. Names, URLs and tags are not stored in the encrypted files.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
 
