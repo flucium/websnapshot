@@ -32,18 +32,20 @@ final class InstallerViewService {
 
     private let installationService: InstallationService
 
-    private let previewRelease: GitHubReleaseClient.Release?
+    private let previewRelease: ((GitHubReleaseClient.ReleaseType) -> GitHubReleaseClient.Release)?
 
     var isPreview: Bool {
         previewRelease != nil
     }
 
-    init(bundle: Bundle = .main, installationService: InstallationService? = nil, previewRelease: GitHubReleaseClient.Release? = nil) {
+    init(bundle: Bundle = .main, installationService: InstallationService? = nil, previewRelease: ((GitHubReleaseClient.ReleaseType) -> GitHubReleaseClient.Release)? = nil) {
+        
         self.bundle = bundle
 
         self.installationService = installationService ?? InstallationService()
 
         self.previewRelease = previewRelease
+        
     }
 
     func readDocument(_ document: Document) throws -> String {
@@ -57,13 +59,13 @@ final class InstallerViewService {
         return try String(contentsOf: url, encoding: .utf8)
     }
 
-    func latestRelease() async throws -> GitHubReleaseClient.Release {
+    func latestRelease(type: GitHubReleaseClient.ReleaseType) async throws -> GitHubReleaseClient.Release {
         
         if let previewRelease {
-            return previewRelease
+            return previewRelease(type)
         }
 
-        return try await installationService.latestRelease()
+        return try await installationService.latestRelease(type: type)
     }
 
     func install(_ release: GitHubReleaseClient.Release, at location: ApplicationInstaller.InstallLocation, progress: (InstallationService.Progress) -> Void) async throws -> ApplicationInstaller.Placement {
@@ -76,19 +78,3 @@ final class InstallerViewService {
     }
 }
 
-// [Codex] DEBUG
-#if DEBUG
-extension InstallerViewService {
-
-    static func preview() -> InstallerViewService {
-        
-        let name = "websnapshot-2.2.1-aarch64-macos.tar.gz"
-
-        let url = URL(fileURLWithPath: "/InstallerPreview/\(name)", isDirectory: false)
-
-        let release = GitHubReleaseClient.Release(tagName: "v2.2.1", version: "2.2.1", asset: .init(name: name, downloadURL: url))
-
-        return InstallerViewService(previewRelease: release)
-    }
-}
-#endif
