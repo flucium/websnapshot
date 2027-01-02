@@ -81,32 +81,55 @@ final class GitHubReleaseClient {
             throw AppError(kind: .system, userMessage: "The GitHub release URL is invalid.")
         }
 
-        
-        let release: ReleaseResponse
+        var pageURL: URL? = url.appending(queryItems: [URLQueryItem(name: "per_page", value: "100")])
 
-        // Release type
-        switch type {
-            
-        // Stable
-        case .stable:
-            let latestURL = url.appendingPathComponent("latest", isDirectory: false)
+        var visitedPageURLs = Set<URL>()
 
-            let (data, _) = try await fetchReleaseData(from: latestURL)
+        var latest: Release?
 
-            release = try decodeReleaseInformation(ReleaseResponse.self, from: data)
+        while let currentURL = pageURL {
 
-        // Pre-release
-        case .prerelease:
-            let firstPageURL = url.appending(queryItems: [URLQueryItem(name: "per_page", value: "100")])
+            guard visitedPageURLs.insert(currentURL).inserted else {
+                throw AppError(kind: .releaseUnavailable, userMessage: "GitHub returned a repeated release page.")
+            }
 
-            release = try await latestPrerelease(startingAt: firstPageURL)
+            let (data, response) = try await fetchReleaseData(from: currentURL)
+
+            let releases = try decodeReleaseInformation([ReleaseResponse].self, from: data)
+
+            for release in releases {
+
+                guard release.isPrerelease == (type == .prerelease), release.isDraft == false, release.publishedAt != nil else {
+                    continue
+                }
+
+                guard let candidate = installableRelease(from: release) else {
+                    continue
+                }
+
+                if let latest, candidate.version.compare(latest.version, options: .numeric) != .orderedDescending {
+                    continue
+                }
+
+                latest = candidate
+            }
+
+            pageURL = try nextPageURL(from: response)
         }
-        
-        // release
+
+        guard let latest else {
+            let releaseType = type == .stable ? "stable release" : "prerelease"
+
+            throw AppError(kind: .releaseUnavailable, userMessage: "No installable WebSnapshot \(releaseType) was found.")
+        }
+
+        return latest
+    }
+
+    private func installableRelease(from release: ReleaseResponse) -> Release? {
+
         guard release.tagName.range(of: #"\Av[0-9]+\.[0-9]+\.[0-9]+\z"#, options: .regularExpression) != nil else {
-        
-            throw AppError(kind: .releaseUnavailable, userMessage: "The WebSnapshot release tag is invalid.", diagnosticMessage: "Expected vX.Y.Z, found \(release.tagName).")
-            
+            return nil
         }
 
         // version
@@ -116,18 +139,10 @@ final class GitHubReleaseClient {
         let assetName = "websnapshot-\(version)-aarch64-macos.tar.gz"
 
         // asset
-        guard let asset = release.assets.first(where: { $0.name == assetName }) else {
+        guard let asset = release.assets.first(where: {
+            $0.name == assetName && $0.downloadURL.scheme == "https" && $0.downloadURL.host == "github.com" }) else{
             
-            throw AppError(kind: .releaseUnavailable, userMessage: "The WebSnapshot release package is unavailable.", diagnosticMessage: "Missing asset: \(assetName).")
-            
-        }
-        
-        // https
-        // github.com
-        guard asset.downloadURL.scheme == "https", asset.downloadURL.host == "github.com" else {
-            
-            throw AppError(kind: .releaseUnavailable, userMessage: "The WebSnapshot release package URL is invalid.", diagnosticMessage: asset.name)
-            
+            return nil
         }
 
         return Release(tagName: release.tagName, version: version, asset: asset)
@@ -185,49 +200,6 @@ final class GitHubReleaseClient {
         return destinationURL
     }
 
-    // Latest Pre-release
-    private func latestPrerelease(startingAt firstPageURL: URL) async throws -> ReleaseResponse {
-        
-        var pageURL: URL? = firstPageURL
-
-        var visitedPageURLs = Set<URL>()
-
-        var latest: (release: ReleaseResponse, publishedAt: Date)?
-
-        while let currentURL = pageURL {
-        
-            guard visitedPageURLs.insert(currentURL).inserted else {
-                throw AppError(kind: .releaseUnavailable, userMessage: "GitHub returned a repeated release page.")
-            }
-
-            let (data, response) = try await fetchReleaseData(from: currentURL)
-
-            let releases = try decodeReleaseInformation([ReleaseResponse].self, from: data)
-
-            for release in releases {
-                
-                guard release.isPrerelease == true, release.isDraft == false, let publishedAt = release.publishedAt else {
-                    continue
-                }
-
-                if let latest, publishedAt <= latest.publishedAt {
-                    continue
-                }
-
-                latest = (release, publishedAt)
-                
-            }
-
-            pageURL = try nextPageURL(from: response)
-        }
-
-        guard let latest else {
-            throw AppError(kind: .releaseUnavailable, userMessage: "No published WebSnapshot prerelease was found.")
-        }
-
-        return latest.release
-    }
-    
     // Fetch release
     private func fetchReleaseData(from url: URL) async throws -> (Data, HTTPURLResponse) {
         
