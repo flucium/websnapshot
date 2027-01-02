@@ -42,6 +42,26 @@ final class LibraryContentCacheTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: fixture.url), originalData)
     }
 
+    func testRefreshExcludesEncryptedPDFsFromFailureCount() async throws {
+        let fixture = try ContentSearchFixture(["Private"])
+        defer { fixture.remove() }
+        let container = try makeContainer()
+        let encrypted = PDFFile(fixture.url)
+        encrypted.encryptedContentID = UUID()
+        container.mainContext.insert(encrypted)
+        try container.mainContext.save()
+
+        let service = LibraryContentService(sync)
+        let task = try XCTUnwrap(service.refreshContentCache(container.mainContext))
+        try await task.value
+
+        let result = try XCTUnwrap(service.state.cacheRefreshResult)
+        XCTAssertEqual(result.refreshedCount, 0)
+        XCTAssertEqual(result.unavailableCount, 0)
+        XCTAssertEqual(result.removedCount, 0)
+        XCTAssertNil(encrypted.searchableText)
+    }
+
     func testRefreshRebuildsTextAndReportsRemovedPDFs() async throws {
         let fixture = try ContentSearchFixture(["Fresh searchable content"])
         defer { fixture.remove() }

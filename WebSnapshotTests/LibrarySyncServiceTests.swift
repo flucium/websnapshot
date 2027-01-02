@@ -137,7 +137,7 @@ final class LibrarySyncServiceTests: XCTestCase {
         let cloudPDF = try XCTUnwrap(LibraryService.savePDF(Data("fixture".utf8), "Article.pdf", context, [], sync))
         let pdf = try XCTUnwrap(context.fetch(FetchDescriptor<PDFFile>()).first)
         let path = try XCTUnwrap(pdf.syncRelativePath)
-        let versionDirectory = SyncFileStore.versionDirectory(try XCTUnwrap(pdf.libraryID))
+        let hash = try XCTUnwrap(pdf.syncContentHash)
 
         XCTAssertThrowsError(try LibraryService.delete(context, pdf.url, pdf.resolvedURL, sync) { _ in
             throw CocoaError(.fileWriteNoPermission)
@@ -148,8 +148,11 @@ final class LibrarySyncServiceTests: XCTestCase {
         let stored = ModelContext(container)
         stored.autosaveEnabled = false
         let setting = try XCTUnwrap(LibrarySyncService.settings(stored))
-        let deletions = try JSONDecoder().decode([String].self, from: XCTUnwrap(setting.pendingSyncDeletions))
-        XCTAssertEqual(Set(deletions), Set([path, versionDirectory]))
+        let deletions = try SyncFileStore.PendingDeletion.decode(XCTUnwrap(setting.pendingSyncDeletions))
+        XCTAssertEqual(deletions.map(\.path), [path])
+        XCTAssertEqual(deletions.first?.contentHash, hash)
+        XCTAssertEqual(deletions.first?.moveToTrash, false)
+        XCTAssertNotNil(deletions.first?.identity)
         let restarted = LibrarySyncService()
 
         await restarted.refresh(stored)
@@ -173,6 +176,9 @@ final class LibrarySyncServiceTests: XCTestCase {
             try await service.setEnabled(true, context, drive: makeDrive(directory))
             let cloudPDF = try XCTUnwrap(LibraryService.savePDF(Data("fixture".utf8), "Saved.pdf", context, [], service))
             let setting = try XCTUnwrap(LibrarySyncService.settings(context))
+            setting.cryptoLibraryID = UUID()
+            setting.cryptoKeyID = UUID()
+            setting.cryptoConfigurationRevision = 1
             let trash = directory.appendingPathComponent("Mobile Documents/.Trash/Fixed")
 
             if invalidBookmark {
@@ -197,6 +203,9 @@ final class LibrarySyncServiceTests: XCTestCase {
             XCTAssertNil(state.appError)
             XCTAssertEqual(prompts, 1)
             XCTAssertEqual(setting.fixedStoragePath, replacement.path)
+            XCTAssertNil(setting.cryptoLibraryID)
+            XCTAssertNil(setting.cryptoKeyID)
+            XCTAssertNil(setting.cryptoConfigurationRevision)
             XCTAssertEqual(try context.fetch(FetchDescriptor<PDFFile>()).first?.url, replacement.appendingPathComponent("Saved.pdf"))
             XCTAssertEqual(try Data(contentsOf: cloudPDF), Data("fixture".utf8))
             if !invalidBookmark {

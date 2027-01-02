@@ -51,6 +51,29 @@ final class BiometricConfigurationFileServiceTests: XCTestCase {
         try store.remove(id)
     }
 
+    func testCurrentRegistrationCanExceedLegacySizeLimit() throws {
+        let root = try temporaryDirectory()
+        defer { try? FileIO.moveToTrash(root) }
+        let store = BiometricConfigurationFileService(directory: root)
+        let configuration = try CryptoConfigurationService.create(password: "password")
+        let registration: [String: Any] = [
+            "formatVersion": 2,
+            "cryptoLibraryID": configuration.cryptoLibraryID.uuidString,
+            "keyID": configuration.keyEncryption.keyID.uuidString,
+            "revision": configuration.revision,
+            "algorithm": BiometricConfiguration.Algorithm.mlkem1024HKDFSHA512AES256GCM.rawValue,
+            "privateKeyRepresentation": Data(repeating: 1, count: 10 * 1024).base64EncodedString(),
+            "recipientPublicKey": Data(repeating: 2, count: 1568).base64EncodedString(),
+            "encapsulatedKey": Data(repeating: 3, count: 1568).base64EncodedString(),
+            "encryptedPasswordKey": Data(repeating: 4, count: 60).base64EncodedString()
+        ]
+
+        let biometric = try BiometricConfigurationService.decode(JSONSerialization.data(withJSONObject: registration))
+        XCTAssertGreaterThan(try BiometricConfigurationService.encode(biometric).count, 16 * 1024)
+        try store.save(biometric, for: configuration)
+        XCTAssertEqual(try store.load(configuration.cryptoLibraryID), biometric)
+    }
+
     func testRejectsDamagedOversizedAndMisplacedRegistrations() throws {
         let root = try temporaryDirectory()
         defer { try? FileIO.moveToTrash(root) }

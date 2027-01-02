@@ -13,6 +13,92 @@ final class LibraryViewServiceTests: XCTestCase {
     @MainActor private lazy var sync = LibrarySyncService()
 
     @MainActor
+    func testHistorySelectionClearsFiltersOnlyForAnExcludedVersion() {
+        let state = LibraryViewState()
+        let latest = PDFFile(URL(fileURLWithPath: "/tmp/Latest.pdf"))
+        let previous = PDFFile(URL(fileURLWithPath: "/tmp/Previous.pdf"))
+        state.showFavoritesOnly = true
+        state.searchText = "Latest"
+
+        state.selectSnapshotVersion(latest, matchesFilters: true)
+        XCTAssertTrue(state.showFavoritesOnly)
+        XCTAssertEqual(state.searchText, "Latest")
+
+        state.selectSnapshotVersion(previous, matchesFilters: false)
+        XCTAssertFalse(state.showFavoritesOnly)
+        XCTAssertTrue(state.searchText.isEmpty)
+        XCTAssertEqual(state.selectedPDFRowID, previous.persistentModelID)
+        XCTAssertEqual(state.selectedSnapshotVersionID, previous.persistentModelID)
+    }
+
+    @MainActor
+    func testRecoveryAuthenticatesAndRegistersTheExistingEncryptedFileOnce() async throws {
+        let library = try BiometricTestLibrary()
+        defer { try? FileIO.moveToTrash(library.root) }
+        try await library.apply(.create, newPassword: "password")
+        let pdf = try makePDFData()
+        let id = UUID()
+        let encrypted = try await library.sync.crypto.encrypt(pdf, id, library.settings, library.sync) { _ in
+            throw CancellationError()
+        }
+        let url = library.directory.appendingPathComponent(PDFCryptor.encryptedFileName(for: id))
+        try encrypted.data.write(to: url, options: .withoutOverwriting)
+
+        let restored = try await LibraryService.importPDFInBackground(url, library.directory, library.context, library.sync)
+        XCTAssertEqual(restored, url)
+        let record = try XCTUnwrap(library.context.fetch(FetchDescriptor<PDFFile>()).first)
+        XCTAssertEqual(record.libraryID, id)
+        XCTAssertEqual(record.encryptedContentID, encrypted.contentID)
+        XCTAssertNil(record.searchableText)
+
+        do {
+            _ = try await LibraryService.importPDFInBackground(url, library.directory, library.context, library.sync)
+            XCTFail("The file must not be registered twice")
+        } catch {
+            XCTAssertEqual(try library.context.fetchCount(FetchDescriptor<PDFFile>()), 1)
+        }
+
+        XCTAssertEqual(try Data(contentsOf: url), encrypted.data)
+    }
+
+    @MainActor
+    func testRecoveryRejectsDamagedBackupBeforeCopying() async throws {
+        let library = try BiometricTestLibrary()
+        defer { try? FileIO.moveToTrash(library.root) }
+        try await library.apply(.create, newPassword: "password")
+        let id = UUID()
+        let encrypted = try await library.sync.crypto.encrypt(makePDFData(), id, library.settings, library.sync) { _ in
+            throw CancellationError()
+        }
+        let name = PDFCryptor.encryptedFileName(for: id)
+        let backup = library.root.appendingPathComponent(name)
+        try encrypted.data.dropLast().write(to: backup, options: .withoutOverwriting)
+
+        do {
+            _ = try await LibraryService.importPDFInBackground(backup, library.directory, library.context, library.sync)
+            XCTFail("An incomplete backup must not be registered")
+        } catch {
+            XCTAssertEqual(try library.context.fetchCount(FetchDescriptor<PDFFile>()), 0)
+            XCTAssertFalse(FileIO.exists(library.directory.appendingPathComponent(name)))
+        }
+    }
+
+    @MainActor
+    func testOversizedPDFIsRejectedBeforeReadingContents() throws {
+        let library = try BiometricTestLibrary()
+        defer { try? FileIO.moveToTrash(library.root) }
+        let url = library.root.appendingPathComponent("Large.pdf")
+        try Data().write(to: url, options: .withoutOverwriting)
+        let handle = try FileHandle(forWritingTo: url)
+        try handle.truncate(atOffset: UInt64(WSPDFService.maximumPDFSize) + 1)
+        try handle.close()
+
+        XCTAssertThrowsError(try LibraryService.readForEncryption(url)) {
+            XCTAssertEqual(($0 as? CocoaError)?.code, .fileReadTooLarge)
+        }
+    }
+
+    @MainActor
     func testEncryptedImportsAuthenticateOncePerBatchAndKeepTheFolderLocked() async throws {
         let library = try BiometricTestLibrary()
         defer { try? FileIO.moveToTrash(library.root) }

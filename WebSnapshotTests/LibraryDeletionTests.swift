@@ -149,9 +149,7 @@ final class LibraryDeletionTests: XCTestCase {
         }
 
         let records = try context.fetch(FetchDescriptor<PDFFile>())
-        let expectedPaths = try records.flatMap { pdf in
-            [try XCTUnwrap(pdf.syncRelativePath), SyncFileStore.versionDirectory(try XCTUnwrap(pdf.libraryID))]
-        }
+        let expectedPaths = records.compactMap(\.syncRelativePath)
 
         XCTAssertThrowsError(try LibraryService.deleteAll(context, sync) { _ in
             throw CocoaError(.fileWriteNoPermission)
@@ -160,7 +158,7 @@ final class LibraryDeletionTests: XCTestCase {
         let saved = ModelContext(container)
         saved.autosaveEnabled = false
         let setting = try XCTUnwrap(LibrarySyncService.settings(saved))
-        let paths = try JSONDecoder().decode([String].self, from: XCTUnwrap(setting.pendingSyncDeletions))
+        let paths = try SyncFileStore.PendingDeletion.decode(XCTUnwrap(setting.pendingSyncDeletions)).map(\.path)
         XCTAssertEqual(Set(paths), Set(expectedPaths))
         XCTAssertTrue(urls.allSatisfy { FileManager.default.fileExists(atPath: $0.path) })
 
@@ -191,7 +189,7 @@ final class LibraryDeletionTests: XCTestCase {
         var removalURLs: [URL] = []
         try LibraryService.delete(context, pdf.url, pdf.resolvedURL, sync) { removalURLs.append($0) }
 
-        XCTAssertEqual(removalURLs.map(\.standardizedFileURL), [original.standardizedFileURL])
+        XCTAssertTrue(removalURLs.isEmpty)
         XCTAssertEqual(try Data(contentsOf: moved), data)
         XCTAssertEqual(try context.fetchCount(FetchDescriptor<PDFFile>()), 0)
         let setting = try XCTUnwrap(LibrarySyncService.settings(context))
@@ -342,6 +340,56 @@ final class LibraryDeletionTests: XCTestCase {
         XCTAssertNil(state.appError)
         XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
         try assertEmpty(container)
+    }
+
+    func testRetryKeepsOriginalTrashChoiceAndPreservesAReplacement() async throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileIO.moveToTrash(directory) }
+        let drive = directory.appendingPathComponent("Mobile Documents/com~apple~CloudDocs")
+        try FileManager.default.createDirectory(at: drive, withIntermediateDirectories: true)
+        let container = try makeContainer()
+        let context = container.mainContext
+        try await sync.setEnabled(true, context, drive: drive)
+        let data = Data("original".utf8)
+        let url = try XCTUnwrap(LibraryService.savePDF(data, "Saved.pdf", context, [], sync))
+
+        XCTAssertThrowsError(try LibraryService.delete(context, url, url, sync) { _ in
+            throw CocoaError(.fileWriteNoPermission)
+        })
+
+        try StorageSettingsService.saveDeletion(context, true, false)
+        let setting = try XCTUnwrap(LibrarySyncService.settings(context))
+        let pending = try SyncFileStore.PendingDeletion.decode(XCTUnwrap(setting.pendingSyncDeletions))
+        XCTAssertEqual(pending.map(\.moveToTrash), [true])
+
+        try FileManager.default.moveItem(at: url, to: directory.appendingPathComponent("Original.pdf"))
+        try data.write(to: url, options: .withoutOverwriting)
+        let root = try LibrarySyncSettings.folderURL(setting)
+        XCTAssertThrowsError(try LibraryService.retrySyncedFileDeletions(context, setting, root) { _ in
+            XCTFail("A replacement must not be deleted")
+        })
+        XCTAssertNil(setting.pendingSyncDeletions)
+        XCTAssertEqual(try Data(contentsOf: url), data)
+    }
+
+    func testDeletionPreservesChangedContentDirectoriesAndLegacyTargets() throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileIO.moveToTrash(directory) }
+        let store = SyncFileStore(root: directory)
+        let url = directory.appendingPathComponent("Saved.pdf")
+        try Data("before".utf8).write(to: url)
+        let deletion = try XCTUnwrap(store.pendingDeletion(url, nil, false))
+
+        try Data("after".utf8).write(to: url)
+        XCTAssertThrowsError(try store.delete(deletion) { _ in XCTFail("The contents changed") })
+
+        let legacy = try SyncFileStore.PendingDeletion.decode(JSONEncoder().encode(["Saved.pdf"]))
+        XCTAssertThrowsError(try store.delete(XCTUnwrap(legacy.first)) { _ in XCTFail("The original identity is unknown") })
+
+        try FileManager.default.moveItem(at: url, to: directory.appendingPathComponent("Moved.pdf"))
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false)
+        XCTAssertThrowsError(try store.delete(deletion) { _ in XCTFail("The target is a directory") })
+        XCTAssertTrue(FileManager.default.fileExists(atPath: url.path))
     }
 
     func testTrashRetryClearsPendingDeletionForAnAlreadyMissingFile() throws {
