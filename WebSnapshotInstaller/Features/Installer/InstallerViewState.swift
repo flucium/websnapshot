@@ -163,6 +163,35 @@ final class InstallerViewState: ObservableObject {
         releaseStatus = nil
     }
 
+    func installationErrorDetails(for error: AppError) -> String {
+
+        let stage: String = switch progress {
+        case .none: "Applications folder access"
+
+        case .downloading: "Package download"
+
+        case .extracting: "Package extraction"
+
+        case .verifying: "Application verification"
+
+        case .placing: "Application placement"
+        }
+
+        guard let underlyingError = error.underlyingError else {
+            return "\(stage) · \(error.kind.rawValue)"
+        }
+
+        let systemError = underlyingError as NSError
+
+        let details = "\(stage) · \(systemError.domain) (\(systemError.code))"
+
+        if let cause = systemError.userInfo[NSUnderlyingErrorKey] as? NSError {
+            return "\(details) · \(cause.domain) (\(cause.code))"
+        }
+
+        return details
+    }
+
     func performInstallation() async {
         
         guard step == .installing, case .success(let release) = releaseStatus else {
@@ -180,7 +209,7 @@ final class InstallerViewState: ObservableObject {
 
             step = .completed
         } catch {
-            installationError = AppError.presentable(error)
+            installationError = AppError(error)
 
             step = .confirmation
         }
