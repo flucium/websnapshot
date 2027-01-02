@@ -278,12 +278,18 @@ final class LibraryViewState:ObservableObject{
         pendingSavedPDFURL = url
     }
 
-    func selectSnapshotVersion(_ pdfFile: PDFFile) {
+    func selectSnapshotVersion(_ pdfFile: PDFFile, matchesFilters: Bool = true) {
+        
         cancelOpeningPDF()
+
+        if !matchesFilters {
+            resetFilters()
+        }
 
         selectedPDFRowID = pdfFile.persistentModelID
 
         selectedSnapshotVersionID = pdfFile.persistentModelID
+        
     }
 
     func beginOpeningPDF() -> UUID {
