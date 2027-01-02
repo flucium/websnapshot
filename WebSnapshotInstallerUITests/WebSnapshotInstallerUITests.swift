@@ -6,26 +6,38 @@ import XCUIAutomation
 @Suite(.serialized)
 struct WebSnapshotInstallerUITests {
 
-    @Test func showsInstallerAtLaunchWhenWebSnapshotIsMissing() {
+    @Test func offersInstallationWhenWebSnapshotIsMissing() throws {
         let app = launchInstaller(scenario: "notInstalled")
 
         defer {
             app.terminate()
         }
 
-        #expect(app.staticTexts["Install WebSnapshot"].waitForExistence(timeout: 5))
-        #expect(!app.staticTexts["Update WebSnapshot"].exists)
+        try requireScreen("WebSnapshot Installer", in: app)
+
+        let update = app.buttons["Update"]
+
+        try #require(update.exists)
+        #expect(!update.isEnabled)
+
+        try click(app.buttons["Install"])
+        try requireScreen("Install WebSnapshot", in: app)
     }
 
-    @Test func showsUpdaterAtLaunchWhenWebSnapshotIsInstalled() {
+    @Test func offersInstallationAndUpdateWhenWebSnapshotIsInstalled() throws {
         let app = launchInstaller(scenario: "installed")
 
         defer {
             app.terminate()
         }
 
-        #expect(app.staticTexts["Update WebSnapshot"].waitForExistence(timeout: 5))
-        #expect(!app.staticTexts["Install WebSnapshot"].exists)
+        try requireScreen("WebSnapshot Installer", in: app)
+        try click(app.buttons["Install"])
+        try requireScreen("Install WebSnapshot", in: app)
+        try click(app.buttons["Cancel"])
+        try requireScreen("WebSnapshot Installer", in: app)
+        try click(app.buttons["Update"])
+        try requireScreen("Update WebSnapshot", in: app)
     }
 
     @Test func showsErrorAtLaunchWhenInstallationCheckFails() {
@@ -48,10 +60,12 @@ struct WebSnapshotInstallerUITests {
             app.terminate()
         }
 
+        try click(app.buttons["Install"])
         try requireScreen("Install WebSnapshot", in: app)
         try continueTo("Review Documents", in: app)
         try continueTo("Choose an Installation Location", in: app)
         try continueTo("Confirm Installation", in: app)
+        try requireVersion("2.2.1", identifier: "installer-confirmation-version", in: app)
 
         try click(app.buttons["Install"])
         try requireScreen("Installation in Progress", in: app)
@@ -67,6 +81,7 @@ struct WebSnapshotInstallerUITests {
             app.terminate()
         }
 
+        try click(app.buttons["Install"])
         try continueTo("Review Documents", in: app)
 
         let documents = [
@@ -97,6 +112,7 @@ struct WebSnapshotInstallerUITests {
             app.terminate()
         }
 
+        try click(app.buttons["Install"])
         try continueTo("Review Documents", in: app)
         try continueTo("Choose an Installation Location", in: app)
 
@@ -122,6 +138,32 @@ struct WebSnapshotInstallerUITests {
         #expect(confirmation.label == "~/Applications" || (confirmation.value as? String) == "~/Applications")
     }
 
+    @Test func changesInstallerConfirmationVersionWhenSwitchingReleaseType() throws {
+        let app = launchInstaller(scenario: "notInstalled")
+
+        defer {
+            app.terminate()
+        }
+
+        try click(app.buttons["Install"])
+        try continueTo("Review Documents", in: app)
+        try continueTo("Choose an Installation Location", in: app)
+        try continueTo("Confirm Installation", in: app)
+        try requireVersion("2.2.1", identifier: "installer-confirmation-version", in: app)
+
+        try click(app.buttons["Back"])
+        try requireScreen("Choose an Installation Location", in: app)
+        try selectRelease("Prerelease", in: app)
+        try continueTo("Confirm Installation", in: app)
+        try requireVersion("2.3.0", identifier: "installer-confirmation-version", in: app)
+
+        try click(app.buttons["Back"])
+        try requireScreen("Choose an Installation Location", in: app)
+        try selectRelease("Stable", in: app)
+        try continueTo("Confirm Installation", in: app)
+        try requireVersion("2.2.1", identifier: "installer-confirmation-version", in: app)
+    }
+
     @Test func defaultsToStableWhenUpdaterOpens() throws {
         let app = launchInstaller(scenario: "installed")
 
@@ -129,9 +171,10 @@ struct WebSnapshotInstallerUITests {
             app.terminate()
         }
 
+        try click(app.buttons["Update"])
         try requireScreen("Update WebSnapshot", in: app)
-        try requireUpdaterVersion("2.2.1", identifier: "updater-installed-version", in: app)
-        try requireUpdaterVersion("2.2.1", identifier: "updater-latest-release-version", in: app)
+        try requireVersion("2.2.1", identifier: "updater-installed-version", in: app)
+        try requireVersion("2.2.1", identifier: "updater-latest-release-version", in: app)
 
         #expect(app.staticTexts["WebSnapshot is up to date for this release type."].exists)
     }
@@ -143,13 +186,14 @@ struct WebSnapshotInstallerUITests {
             app.terminate()
         }
 
-        try requireUpdaterVersion("2.2.1", identifier: "updater-latest-release-version", in: app)
-        try selectUpdaterRelease("Prerelease", in: app)
-        try requireUpdaterVersion("2.3.0", identifier: "updater-latest-release-version", in: app)
-        try requireUpdaterVersion("2.2.1", identifier: "updater-installed-version", in: app)
+        try click(app.buttons["Update"])
+        try requireVersion("2.2.1", identifier: "updater-latest-release-version", in: app)
+        try selectRelease("Prerelease", in: app)
+        try requireVersion("2.3.0", identifier: "updater-latest-release-version", in: app)
+        try requireVersion("2.2.1", identifier: "updater-installed-version", in: app)
 
-        try selectUpdaterRelease("Stable", in: app)
-        try requireUpdaterVersion("2.2.1", identifier: "updater-latest-release-version", in: app)
+        try selectRelease("Stable", in: app)
+        try requireVersion("2.2.1", identifier: "updater-latest-release-version", in: app)
     }
 
     @Test func completesUpdatePreviewOnlyWhenAnUpdateIsAvailable() throws {
@@ -159,30 +203,31 @@ struct WebSnapshotInstallerUITests {
             app.terminate()
         }
 
-        try requireUpdaterVersion("2.2.1", identifier: "updater-latest-release-version", in: app)
+        try click(app.buttons["Update"])
+        try requireVersion("2.2.1", identifier: "updater-latest-release-version", in: app)
 
         #expect(!app.buttons["Continue"].exists)
 
-        try selectUpdaterRelease("Prerelease", in: app)
-        try requireUpdaterVersion("2.3.0", identifier: "updater-latest-release-version", in: app)
+        try selectRelease("Prerelease", in: app)
+        try requireVersion("2.3.0", identifier: "updater-latest-release-version", in: app)
         try continueTo("Confirm Update", in: app)
-        try requireUpdaterVersion("2.3.0", identifier: "updater-confirmation-version", in: app)
+        try requireVersion("2.3.0", identifier: "updater-confirmation-version", in: app)
 
         try click(app.buttons["Update"])
         try requireScreen("Update in Progress", in: app)
         try requireScreen("Update Preview Complete", in: app, timeout: 10)
-        try requireUpdaterVersion("2.3.0", identifier: "updater-preview-version", in: app)
+        try requireVersion("2.3.0", identifier: "updater-preview-version", in: app)
 
         #expect(app.buttons["Done"].exists)
     }
 
-    private func selectUpdaterRelease(_ title: String, in app: XCUIApplication) throws {
+    private func selectRelease(_ title: String, in app: XCUIApplication) throws {
         let option = app.descendants(matching: .any).matching(identifier: title).firstMatch
 
         try click(option)
     }
 
-    private func requireUpdaterVersion(_ version: String, identifier: String, in app: XCUIApplication) throws {
+    private func requireVersion(_ version: String, identifier: String, in app: XCUIApplication) throws {
         let expectedVersion = NSPredicate(format: "label == %@ OR value == %@", version, version)
 
         let versionText = app.staticTexts.matching(identifier: identifier).matching(expectedVersion).firstMatch
