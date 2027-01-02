@@ -161,22 +161,60 @@ final class ApplicationInstaller {
         
         // Return Installed Application
         if requireExecutable {
-            let directory = contentsURL.appendingPathComponent("MacOS", isDirectory: true)
-
-            let executable = directory.appendingPathComponent("WebSnapshot", isDirectory: false)
-
-            guard info["CFBundleExecutable"] as? String == executable.lastPathComponent, isExtractedDirectory(directory),
-                  
-                  let attributes = try? fileAttributes(executable.path), attributes[.type] as? FileAttributeType == .typeRegular,
-                  
-                    let size = attributes[.size] as? NSNumber, size.int64Value > 0, FileManager.default.isExecutableFile(atPath: executable.path) else {
-                
-                throw AppError(kind: .invalidPackage, userMessage: "The WebSnapshot executable is missing or cannot be run.", diagnosticMessage: executable.path)
-                
-            }
+            try verifyExecutable(in: contentsURL, name: info["CFBundleExecutable"] as? String)
         }
 
         return InstalledApplication(url: applicationURL, bundleIdentifier: bundleIdentifier, version: version)
+    }
+
+    private func verifyExecutable(in contentsURL: URL, name: String?) throws {
+
+        let directory = contentsURL.appendingPathComponent("MacOS", isDirectory: true)
+
+        let executable = directory.appendingPathComponent("WebSnapshot", isDirectory: false)
+
+        guard name == executable.lastPathComponent else {
+            throw AppError(kind: .invalidPackage, userMessage: "The executable name in Info.plist is missing or does not match WebSnapshot.")
+        }
+
+        let directoryAttributes = try executableAttributes(at: directory)
+
+        guard directoryAttributes[.type] as? FileAttributeType == .typeDirectory else {
+            throw AppError(kind: .invalidPackage, userMessage: "Contents/MacOS must be a directory, not a symbolic link.", diagnosticMessage: directory.path)
+        }
+
+        let attributes = try executableAttributes(at: executable)
+
+        guard attributes[.type] as? FileAttributeType == .typeRegular else {
+            throw AppError(kind: .invalidPackage, userMessage: "The WebSnapshot executable must be a regular file.", diagnosticMessage: executable.path)
+        }
+
+        guard let size = attributes[.size] as? NSNumber, size.int64Value > 0 else {
+            throw AppError(kind: .invalidPackage, userMessage: "The WebSnapshot executable is empty or its size is unavailable.", diagnosticMessage: executable.path)
+        }
+
+        guard let permissions = attributes[.posixPermissions] as? NSNumber else {
+            throw AppError(kind: .invalidPackage, userMessage: "The WebSnapshot executable's permissions could not be read.", diagnosticMessage: executable.path)
+        }
+
+        guard permissions.intValue & 0o100 != 0 else {
+            throw AppError(kind: .invalidPackage, userMessage: "The WebSnapshot executable is missing owner execute permission (mode \(String(permissions.intValue, radix: 8))).", diagnosticMessage: executable.path)
+        }
+    }
+
+    private func executableAttributes(at url: URL) throws -> [FileAttributeKey: Any] {
+
+        do {
+            return try fileAttributes(url.path)
+        } catch {
+            let failure = AppError(error)
+
+            if failure.kind == .notFound {
+                throw AppError(kind: .invalidPackage, userMessage: "The WebSnapshot package is missing \(url.lastPathComponent).", underlyingError: error)
+            }
+
+            throw AppError(kind: failure.kind, userMessage: "The installer could not read the file attributes for \(url.lastPathComponent).", underlyingError: error)
+        }
     }
 
     func extractApplication(from archiveURL: URL) async throws -> URL {
